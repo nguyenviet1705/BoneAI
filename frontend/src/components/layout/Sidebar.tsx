@@ -4,8 +4,6 @@ import {
   LayoutDashboard, 
   Scan, 
   Clock, 
-  Scale, 
-  Boxes, 
   HeartHandshake
 } from 'lucide-react';
 import { HandXRayIcon } from '../common/HandXRayIcon';
@@ -26,16 +24,6 @@ export const Sidebar: React.FC = () => {
       label: 'Lịch sử',
       path: '/history',
       icon: Clock,
-    },
-    {
-      label: 'Đánh giá mô hình',
-      path: '/evaluation',
-      icon: Scale,
-    },
-    {
-      label: 'Quản lý mô hình',
-      path: '/models',
-      icon: Boxes,
     },
   ];
 

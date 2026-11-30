@@ -35,18 +35,6 @@ export const Header: React.FC = () => {
           subtitle: 'Xem lại các kết quả phân tích trước đây',
           icon: Activity,
         };
-      case '/evaluation':
-        return {
-          title: 'Đánh giá mô hình',
-          subtitle: 'Phân tích hiệu năng mô hình trên tập kiểm thử',
-          icon: Activity,
-        };
-      case '/models':
-        return {
-          title: 'Quản lý mô hình',
-          subtitle: 'Quản lý các mô hình AI và checkpoint',
-          icon: Activity,
-        };
       default:
         if (location.pathname.startsWith('/results')) {
           return {

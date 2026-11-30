@@ -5,8 +5,6 @@ import { DashboardPage } from './pages/DashboardPage';
 import { AnalyzePage } from './pages/AnalyzePage';
 import { ResultPage } from './pages/ResultPage';
 import { HistoryPage } from './pages/HistoryPage';
-import { EvaluationPage } from './pages/EvaluationPage';
-import { ModelsPage } from './pages/ModelsPage';
 
 export const App: React.FC = () => {
   return (
@@ -19,8 +17,6 @@ export const App: React.FC = () => {
           <Route path="results/:analysisId" element={<ResultPage />} />
           <Route path="results" element={<Navigate to="/analyze" replace />} />
           <Route path="history" element={<HistoryPage />} />
-          <Route path="evaluation" element={<EvaluationPage />} />
-          <Route path="models" element={<ModelsPage />} />
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
