@@ -26,7 +26,7 @@ export const Header: React.FC = () => {
       case '/analyze':
         return {
           title: 'Phân tích ảnh',
-          subtitle: 'Tải ảnh và chọn mô hình để bắt đầu phân tích',
+          subtitle: 'Tải ảnh X-quang lên để bắt đầu phân tích phát hiện gãy xương',
           icon: Activity,
         };
       case '/history':

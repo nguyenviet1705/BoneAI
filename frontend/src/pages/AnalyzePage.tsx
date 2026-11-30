@@ -1,15 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Check, 
-  ArrowRight, 
-  Cpu, 
-  ExternalLink, 
-  Info, 
-  CheckSquare, 
-  Square,
+import {
+  ArrowRight,
+  Cpu,
   AlertTriangle,
-  RefreshCw
+  RefreshCw,
+  ImageIcon,
+  ShieldCheck,
 } from 'lucide-react';
 import { DropzoneUpload } from '../components/upload/DropzoneUpload';
 import { SelectedImageCard } from '../components/upload/SelectedImageCard';
@@ -22,6 +19,24 @@ import { AnalysisMode } from '../types/analysis.types';
 import type { SelectedImageInfo, ImageResponse } from '../types/image.types';
 import type { AIModel } from '../types/model.types';
 
+const formatFileSize = (bytes: number): string => {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+};
+
+const pickPrimaryModel = (models: AIModel[]): AIModel | null => {
+  if (!models || models.length === 0) return null;
+  return (
+    models.find((m) => m.modelKey === 'yolov8m' && m.isActive && m.isAvailable) ||
+    models.find((m) => m.modelKey === 'yolov8m') ||
+    models.find((m) => m.isActive && m.isAvailable) ||
+    models[0]
+  );
+};
+
 export const AnalyzePage: React.FC = () => {
   const navigate = useNavigate();
 
@@ -31,60 +46,67 @@ export const AnalyzePage: React.FC = () => {
   const [isGalleryOpen, setIsGalleryOpen] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // State model & chế độ phân tích
-  const [models, setModels] = useState<AIModel[]>([]);
-  const [isLoadingModels, setIsLoadingModels] = useState<boolean>(true);
-  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
-  const [analysisMode, setAnalysisMode] = useState<'single' | 'multi'>('single');
+  // State mô hình duy nhất của hệ thống
+  const [primaryModel, setPrimaryModel] = useState<AIModel | null>(null);
+  const [isLoadingModel, setIsLoadingModel] = useState<boolean>(true);
+  const [modelError, setModelError] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
 
-  // Load models thực tế từ Backend API
-  useEffect(() => {
-    loadModels();
+  const fetchPrimaryModel = useCallback(async (): Promise<{ model: AIModel | null; error: string | null }> => {
+    try {
+      let data = await modelService.getModels();
+      let resolved = pickPrimaryModel(data);
+
+      if (!resolved) {
+        await modelService.syncModels();
+        data = await modelService.getModels();
+        resolved = pickPrimaryModel(data);
+      }
+
+      if (resolved) {
+        return { model: resolved, error: null };
+      }
+      return {
+        model: null,
+        error: 'Hệ thống AI chưa sẵn sàng. Vui lòng kiểm tra kết nối máy chủ.',
+      };
+    } catch (err) {
+      console.error('Không thể tải thông tin mô hình từ backend:', err);
+      return {
+        model: null,
+        error: 'Không thể kết nối đến máy chủ AI. Vui lòng thử lại.',
+      };
+    }
   }, []);
 
-  const loadModels = (forceSync: boolean = false) => {
-    setIsLoadingModels(true);
-    const fetchAction = forceSync
-      ? modelService.syncModels().then(() => modelService.getModels())
-      : modelService.getModels();
+  const loadPrimaryModel = useCallback(async () => {
+    setIsLoadingModel(true);
+    setModelError(null);
+    const { model, error } = await fetchPrimaryModel();
+    setPrimaryModel(model);
+    setModelError(error);
+    setIsLoadingModel(false);
+  }, [fetchPrimaryModel]);
 
-    fetchAction
-      .then((data) => {
-        if (data && data.length > 0) {
-          // Sắp xếp đưa YOLOv8m lên đầu danh sách theo thiết kế
-          const sorted = [...data].sort((a, b) => {
-            const isA_Yolo = a.modelKey === 'yolov8m' || a.name.toLowerCase().includes('yolov8');
-            const isB_Yolo = b.modelKey === 'yolov8m' || b.name.toLowerCase().includes('yolov8');
-            if (isA_Yolo && !isB_Yolo) return -1;
-            if (!isA_Yolo && isB_Yolo) return 1;
-            return 0;
-          });
-          setModels(sorted);
-          // Mặc định chọn model đầu tiên khả dụng
-          const available = sorted.find((m) => m.isAvailable) || sorted[0];
-          setSelectedModelIds([available.id]);
-        } else {
-          setModels([]);
-        }
-      })
-      .catch((err) => {
-        console.error('Không thể tải danh sách model từ backend:', err);
-        setUploadError('Không thể tải danh sách mô hình từ máy chủ. Vui lòng kiểm tra kết nối API.');
-      })
-      .finally(() => {
-        setIsLoadingModels(false);
-      });
-  };
+  useEffect(() => {
+    let isMounted = true;
+    fetchPrimaryModel().then(({ model, error }) => {
+      if (!isMounted) return;
+      setPrimaryModel(model);
+      setModelError(error);
+      setIsLoadingModel(false);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchPrimaryModel]);
 
-  // Xử lý khi người dùng chọn file từ máy tính hoặc kéo thả
   const handleFileSelected = async (file: File) => {
     setUploadError(null);
     setIsUploading(true);
 
     const previewUrl = URL.createObjectURL(file);
 
-    // Đọc độ phân giải thực tế của ảnh
     const imgElement = new Image();
     imgElement.src = previewUrl;
     imgElement.onload = () => {
@@ -100,23 +122,27 @@ export const AnalyzePage: React.FC = () => {
       });
     };
 
-    // Gọi API upload thực tế lên server
     try {
       const uploaded = await imageService.uploadImage(file);
-      setSelectedImage((prev) => prev ? {
-        ...prev,
-        id: uploaded.id,
-        isUploaded: true,
-      } : null);
-    } catch (err: any) {
-      setUploadError(err.message || 'Lỗi tải ảnh lên máy chủ.');
+      setSelectedImage((prev) =>
+        prev
+          ? {
+              ...prev,
+              id: uploaded.id,
+              isUploaded: true,
+            }
+          : null
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Lỗi tải ảnh lên máy chủ.';
+      setUploadError(message);
     } finally {
       setIsUploading(false);
     }
   };
 
-  // Xử lý khi chọn ảnh có sẵn từ thư viện ảnh thực tế
   const handleSelectFromGallery = (image: ImageResponse) => {
+    setUploadError(null);
     const previewUrl = imageService.getImageFileUrl(image.id);
 
     const imgElement = new Image();
@@ -143,97 +169,61 @@ export const AnalyzePage: React.FC = () => {
     setUploadError(null);
   };
 
-  // Xử lý chọn model: Đơn (FE3) hoặc Đa model (FE4)
-  const handleModelToggle = (modelId: string) => {
-    if (analysisMode === 'single') {
-      setSelectedModelIds([modelId]);
-    } else {
-      if (selectedModelIds.includes(modelId)) {
-        if (selectedModelIds.length > 1) {
-          setSelectedModelIds(selectedModelIds.filter((id) => id !== modelId));
-        }
-      } else {
-        setSelectedModelIds([...selectedModelIds, modelId]);
-      }
-    }
-  };
-
-  // Chọn tất cả hoặc chỉ chọn 1
-  const handleSelectAllModels = () => {
-    if (selectedModelIds.length === models.length) {
-      setSelectedModelIds([models[0].id]);
-    } else {
-      setSelectedModelIds(models.map((m) => m.id));
-    }
-  };
-
-  // Bắt đầu quy trình phân tích AI thực tế với Backend
   const handleStartAnalysis = async () => {
-    if (!selectedImage || selectedModelIds.length === 0) return;
+    if (!selectedImage || !primaryModel) return;
 
     setUploadError(null);
     setIsAnalyzing(true);
 
     try {
-      // 1. Đảm bảo ảnh đã được upload thành công và có ImageId trên server
       let imageId = selectedImage.id;
       if (!imageId && selectedImage.file) {
         const uploaded = await imageService.uploadImage(selectedImage.file);
         imageId = uploaded.id;
-        setSelectedImage((prev) => prev ? { ...prev, id: uploaded.id, isUploaded: true } : null);
+        setSelectedImage((prev) =>
+          prev ? { ...prev, id: uploaded.id, isUploaded: true } : null
+        );
       }
 
       if (!imageId) {
         throw new Error('Ảnh X-quang chưa được lưu trữ trên hệ thống. Vui lòng thử tải lại ảnh.');
       }
 
-      // 2. Xác định Mode phân tích
-      const mode = analysisMode === 'single' ? AnalysisMode.SingleModel : AnalysisMode.MultiModel;
-
-      // 3. Gửi lệnh phân tích thực tế qua POST /api/analysis
       const res = await analysisService.submitAnalysis({
         xRayImageId: imageId,
-        mode,
-        selectedModelIds,
-        aiModelId: analysisMode === 'single' ? selectedModelIds[0] : undefined,
+        mode: AnalysisMode.SingleModel,
+        aiModelId: primaryModel.id,
+        selectedModelIds: [primaryModel.id],
       });
 
       if (!res || !res.analysisId) {
         throw new Error('Máy chủ không trả về mã phiên phân tích hợp lệ.');
       }
 
-      // 4. Chuyển sang màn hình kết quả thực tế
       navigate(`/results/${res.analysisId}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Lỗi khi gửi yêu cầu phân tích:', err);
-      setUploadError(err.message || 'Không thể thực hiện phân tích. Vui lòng kiểm tra trạng thái máy chủ AI.');
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Không thể thực hiện phân tích. Vui lòng kiểm tra trạng thái máy chủ AI.';
+      setUploadError(message);
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  const formatFileSize = (bytes: number): string => {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
-
-  // Lấy danh sách các model thực tế đang được chọn
-  const currentlySelectedModels = models.filter((m) => selectedModelIds.includes(m.id));
+  const canAnalyze = Boolean(selectedImage && primaryModel && !isUploading && !isAnalyzing && !isLoadingModel);
 
   return (
     <div className="space-y-6">
-      {/* 2-Column Main Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
-        {/* ===================== CỘT TRÁI: Upload & Quản lý ảnh (FE2) ===================== */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-6">
+        {/* ===================== CỘT TRÁI: Upload ảnh X-quang ===================== */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <span>Ảnh X-quang đầu vào</span>
+              <h2 className="text-base font-bold text-slate-800">
+                Ảnh X-quang đầu vào
               </h2>
               {selectedImage && (
                 <button
@@ -246,222 +236,109 @@ export const AnalyzePage: React.FC = () => {
               )}
             </div>
 
-            {/* Khung Upload Kéo Thả */}
             <DropzoneUpload
               onImageSelected={handleFileSelected}
               onOpenGallery={() => setIsGalleryOpen(true)}
               disabled={isUploading || isAnalyzing}
             />
 
-            {/* Error banner nếu upload backend thất bại */}
             {uploadError && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
                 <span>{uploadError}</span>
               </div>
             )}
+          </div>
+        </div>
 
-            {/* Ảnh đã chọn */}
-            {selectedImage && (
+        {/* ===================== CỘT PHẢI: Ảnh đã chọn & Bắt đầu phân tích ===================== */}
+        <div className="lg:col-span-6 space-y-6">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h2 className="text-base font-bold text-slate-800">
+                Thông tin phiên phân tích
+              </h2>
+
+              {isLoadingModel ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Đang kết nối AI...
+                </span>
+              ) : primaryModel ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  {primaryModel.name} sẵn sàng
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={loadPrimaryModel}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Thử kết nối lại
+                </button>
+              )}
+            </div>
+
+            {modelError && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{modelError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadPrimaryModel}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-semibold hover:bg-rose-100 shrink-0"
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
+
+            {/* Preview ảnh đã chọn hoặc empty state */}
+            {selectedImage ? (
               <SelectedImageCard
                 image={selectedImage}
                 onRemove={handleRemoveImage}
                 isUploading={isUploading}
               />
-            )}
-          </div>
-        </div>
-
-        {/* ===================== CỘT PHẢI: Chọn mô hình AI & Chế độ phân tích (FE3 & FE4) ===================== */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-6">
-            {/* Header models */}
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                  <span>Chọn mô hình AI (Cơ sở dữ liệu)</span>
-                </h2>
-                {analysisMode === 'multi' && (
-                  <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">
-                    Đã chọn: {selectedModelIds.length} / {models.length}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4">
-                {analysisMode === 'multi' && models.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleSelectAllModels}
-                    className="text-xs font-semibold text-slate-600 hover:text-blue-600 transition-colors flex items-center gap-1"
-                  >
-                    {selectedModelIds.length === models.length ? (
-                      <>
-                        <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Bỏ chọn bớt</span>
-                      </>
-                    ) : (
-                      <>
-                        <Square className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Chọn tất cả</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => loadModels(true)}
-                  title="Đồng bộ mô hình với máy chủ"
-                  className="text-xs font-semibold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Đồng bộ</span>
-                </button>
-
-                <a 
-                  href="/models" 
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
-                >
-                  <span>Xem chi tiết</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
-
-            {/* Models Card Grid / List từ Database */}
-            {isLoadingModels ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-600" />
-                Đang tải danh sách mô hình từ cơ sở dữ liệu...
-              </div>
-            ) : models.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-xs bg-slate-50 rounded-2xl border border-slate-100 p-4">
-                <Info className="w-6 h-6 mx-auto mb-2 text-slate-300" />
-                <p className="font-semibold text-slate-600">Chưa có mô hình AI nào trong cơ sở dữ liệu.</p>
-                <p className="mt-1">Vui lòng truy cập trang Quản lý mô hình để đồng bộ với AI Service.</p>
-              </div>
             ) : (
-              <div className="space-y-3">
-                {models.map((model) => {
-                  const isSelected = selectedModelIds.includes(model.id);
-                  const isTrained = model.isActive && model.isAvailable;
-
-                  return (
-                    <div
-                      key={model.id}
-                      onClick={() => handleModelToggle(model.id)}
-                      className={`relative rounded-2xl p-4 border transition-all duration-200 cursor-pointer ${
-                        isSelected
-                          ? 'border-blue-500 bg-blue-50/20 shadow-xs ring-1 ring-blue-500/20'
-                          : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50/50'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        {/* Left: Icon & Name */}
-                        <div className="flex items-start gap-3.5">
-                          <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                            isSelected ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20' : 'bg-slate-100 text-slate-600'
-                          }`}>
-                            <Cpu className="w-6 h-6 stroke-[1.75]" />
-                          </div>
-
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="font-bold text-slate-800 text-sm">
-                                {model.name}
-                              </h3>
-                              {isTrained ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                  Đã sẵn sàng
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
-                                  Chờ tải trọng số
-                                </span>
-                              )}
-                            </div>
-                            
-                            <p className="text-xs text-slate-400 mt-0.5">
-                              {model.description || `Phiên bản: ${model.version} • Framework: ${model.framework}`}
-                            </p>
-
-                            <div className="mt-2 flex items-center gap-4 text-xs font-semibold">
-                              <span className="text-slate-500 font-mono text-[11px]">
-                                Key: {model.modelKey}
-                              </span>
-                              <span className="text-slate-500 font-mono text-[11px]">
-                                v{model.version}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Right: Checkmark radio / checkbox */}
-                        <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border transition-all ${
-                          isSelected 
-                            ? 'bg-blue-600 border-blue-600 text-white' 
-                            : 'border-slate-300 bg-white'
-                        }`}>
-                          {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center space-y-2">
+                <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 text-slate-400 flex items-center justify-center mx-auto shadow-xs">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+                <p className="text-xs font-semibold text-slate-600">
+                  Chưa có ảnh X-quang nào được chọn
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Hãy tải lên ảnh X-quang cổ tay ở khung bên trái hoặc chọn từ thư viện.
+                </p>
               </div>
             )}
 
-            {/* Chế độ phân tích (FE3 & FE4) */}
-            <div className="pt-2">
-              <label className="text-xs font-bold text-slate-700 block mb-2.5 uppercase tracking-wider">
-                Chế độ phân tích
-              </label>
-
-              <div className="flex items-center gap-6">
-                <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-slate-700 select-none">
-                  <input
-                    type="radio"
-                    name="analysisMode"
-                    value="single"
-                    checked={analysisMode === 'single'}
-                    onChange={() => {
-                      setAnalysisMode('single');
-                      if (selectedModelIds.length > 1) {
-                        setSelectedModelIds([selectedModelIds[0]]);
-                      }
-                    }}
-                    className="w-4 h-4 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Phân tích một model (Single)</span>
-                </label>
-
-                <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-slate-700 select-none">
-                  <input
-                    type="radio"
-                    name="analysisMode"
-                    value="multi"
-                    checked={analysisMode === 'multi'}
-                    onChange={() => {
-                      setAnalysisMode('multi');
-                      if (selectedModelIds.length === 1 && models.length > 1) {
-                        setSelectedModelIds(models.map((m) => m.id));
-                      }
-                    }}
-                    className="w-4 h-4 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>So sánh nhiều model (Multi)</span>
-                </label>
+            {/* Thông tin pipeline phân tích mặc định (read-only) */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/60 p-4 flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-800 truncate">
+                  {primaryModel ? `${primaryModel.name} (${primaryModel.framework})` : 'YOLOv8m Bone Fracture Detector'}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tự động nhận diện vùng nghi ngờ gãy xương cổ tay trên ảnh X-quang (640 × 640)
+                </p>
               </div>
             </div>
 
             {/* Nút hành động Bắt đầu phân tích */}
-            <div className="pt-4 border-t border-slate-100">
+            <div className="pt-2 border-t border-slate-100 space-y-3">
               <button
                 type="button"
                 onClick={handleStartAnalysis}
-                disabled={!selectedImage || selectedModelIds.length === 0 || isUploading || isAnalyzing}
+                disabled={!canAnalyze}
                 className="w-full py-4 rounded-2xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-base flex items-center justify-center gap-2.5 transition-all duration-200 shadow-md shadow-blue-600/30 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-blue-600/40"
               >
                 <span>Bắt đầu phân tích</span>
@@ -469,12 +346,16 @@ export const AnalyzePage: React.FC = () => {
               </button>
 
               {!selectedImage && (
-                <p className="text-center text-xs text-slate-400 mt-2">
-                  * Vui lòng chọn hoặc tải lên một ảnh X-quang để kích hoạt tính năng phân tích
+                <p className="text-center text-xs text-slate-400">
+                  * Vui lòng chọn hoặc tải lên một ảnh X-quang để bắt đầu phân tích
                 </p>
               )}
-            </div>
 
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5 flex items-center gap-2.5 text-[11px] text-emerald-900">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Kết quả AI chỉ mang tính hỗ trợ, không thay thế chẩn đoán của bác sĩ.</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -488,11 +369,7 @@ export const AnalyzePage: React.FC = () => {
       />
 
       {/* Modal tiến trình phân tích AI */}
-      <AnalysisProgressModal
-        isOpen={isAnalyzing}
-        mode={analysisMode}
-        selectedModels={currentlySelectedModels}
-      />
+      <AnalysisProgressModal isOpen={isAnalyzing} model={primaryModel} />
     </div>
   );
 };
