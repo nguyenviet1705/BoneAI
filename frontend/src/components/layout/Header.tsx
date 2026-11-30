@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bell, Activity, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Activity, CheckCircle2, AlertCircle } from 'lucide-react';
 import { modelService } from '../../api/modelService';
 
 export const Header: React.FC = () => {
@@ -65,11 +65,11 @@ export const Header: React.FC = () => {
         </p>
       </div>
 
-      {/* Right controls: Status indicator + Notifications + User Avatar */}
+      {/* Right controls: Status indicator */}
       <div className="flex items-center gap-4">
         {/* AI Health Badge */}
         {aiReady !== null && (
-          <div className={`hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${
+          <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${
             aiReady 
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
               : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -87,25 +87,6 @@ export const Header: React.FC = () => {
             )}
           </div>
         )}
-
-        {/* Notification Bell */}
-        <button 
-          title="Thông báo"
-          className="relative w-10 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors border border-slate-200/70"
-        >
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-blue-600 ring-2 ring-white"></span>
-        </button>
-
-        {/* User Profile NV */}
-        <div className="flex items-center gap-3 pl-2 border-l border-slate-200">
-          <div 
-            title="Bác sĩ / Chuyên viên Nguyễn Văn"
-            className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-700 to-indigo-600 text-white font-semibold text-sm flex items-center justify-center shadow-sm shadow-blue-600/20 cursor-pointer select-none"
-          >
-            NV
-          </div>
-        </div>
       </div>
     </header>
   );
