@@ -3,7 +3,7 @@ modelName: "YOLOv8m Baseline Pediatric Wrist Fracture Detector"
 version: "1.0.0"
 framework: "Ultralytics"
 adapterId: "yolo"
-artifactFile: "weights/best.pt"
+artifactFile: "weights/yolov8m.pt"
 isActive: true
 description: "YOLOv8m trained on pediatric wrist fracture dataset (75 epochs, mAP50 0.937, Precision 0.916)"
 supportedInputFormats:

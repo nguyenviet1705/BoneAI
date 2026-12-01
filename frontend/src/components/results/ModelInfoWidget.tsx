@@ -39,7 +39,7 @@ export const ModelInfoWidget: React.FC<Props> = ({ model, processingTimeMs, isMo
           <div className="flex items-center gap-2 text-xs text-slate-600">
             <HardDrive className="w-4 h-4 text-slate-400" />
             <span className="font-mono bg-slate-100 px-2 py-0.5 rounded text-[11px] font-medium text-slate-700">
-              best.pt
+              {model.modelKey === 'yolov8m' ? 'yolov8m.pt' : model.modelKey}
             </span>
           </div>
 

@@ -14,7 +14,7 @@ client = TestClient(app)
 
 WEIGHTS_PT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "models", "yolov8m-bone-fracture-v1", "weights", "best.pt"
+    "models", "yolov8m-bone-fracture-v1", "weights", "yolov8m.pt"
 )
 WEIGHTS_ONNX = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -206,7 +206,7 @@ def test_model_sha256_checksum_calculated(yolo_adapter):
     """Test 7: Verify SHA256 checksum is correctly calculated during model load."""
     assert yolo_adapter.sha256 is not None
     assert len(yolo_adapter.sha256) == 64
-    # Check known SHA256 hash prefix for best.pt
+    # Check known SHA256 hash prefix for yolov8m.pt
     assert yolo_adapter.sha256.startswith("9710aec0682d4303")
 
 def test_blank_image_returns_empty_detections(yolo_adapter):
