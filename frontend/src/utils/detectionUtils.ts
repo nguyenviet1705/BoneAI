@@ -88,6 +88,47 @@ export const computeIoU = (a: BoundingBoxDto, b: BoundingBoxDto): number => {
   return unionArea > 0 ? interArea / unionArea : 0;
 };
 
+export const GRAZPEDWRI_YOLO_CLASSES: Record<number, string> = {
+  0: 'boneanomaly',
+  1: 'bonelesion',
+  2: 'foreignbody',
+  3: 'fracture',
+  4: 'metal',
+  5: 'periostealreaction',
+  6: 'pronatorsign',
+  7: 'softtissue',
+  8: 'text',
+};
+
+export const BINARY_FRACTURE_CLASSES: Record<number, string> = {
+  0: 'fracture',
+};
+
+export const getLabelClassColor = (classLabel: string): string => {
+  switch (classLabel.toLowerCase()) {
+    case 'fracture':
+      return '#10b981'; // emerald-500 (Ground Truth fracture)
+    case 'boneanomaly':
+      return '#06b6d4'; // cyan-500
+    case 'bonelesion':
+      return '#6366f1'; // indigo-500
+    case 'foreignbody':
+      return '#3b82f6'; // blue-500
+    case 'metal':
+      return '#eab308'; // yellow-500
+    case 'periostealreaction':
+      return '#f97316'; // orange-500
+    case 'pronatorsign':
+      return '#84cc16'; // lime-500
+    case 'softtissue':
+      return '#a855f7'; // purple-500
+    case 'text':
+      return '#94a3b8'; // slate-400
+    default:
+      return '#10b981';
+  }
+};
+
 /**
  * Parse YOLO .txt label content:
  * Each line: <class_id> <x_center> <y_center> <width> <height> (normalized 0..1)
@@ -96,7 +137,7 @@ export const parseYoloLabels = (
   content: string,
   imageWidth: number,
   imageHeight: number,
-  classMap: Record<number, string> = { 0: 'fracture' }
+  classMap: Record<number, string> = GRAZPEDWRI_YOLO_CLASSES
 ): { boxes: GroundTruthBox[]; errors: string[] } => {
   const boxes: GroundTruthBox[] = [];
   const errors: string[] = [];
@@ -154,6 +195,146 @@ export const parseYoloLabels = (
   });
 
   return { boxes, errors };
+};
+
+/**
+ * Parse Pascal VOC .xml annotation content.
+ */
+export const parsePascalVocXml = (
+  xmlContent: string,
+  imageWidth: number,
+  imageHeight: number
+): { boxes: GroundTruthBox[]; errors: string[] } => {
+  const boxes: GroundTruthBox[] = [];
+  const errors: string[] = [];
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlContent, 'application/xml');
+    const parseErr = doc.querySelector('parsererror');
+    if (parseErr) {
+      return { boxes: [], errors: ['File Pascal VOC XML không đúng cú pháp.'] };
+    }
+
+    const objects = Array.from(doc.querySelectorAll('object'));
+    objects.forEach((obj, idx) => {
+      const name = obj.querySelector('name')?.textContent?.trim() || 'unknown';
+      const bnd = obj.querySelector('bndbox');
+      if (!bnd) return;
+
+      const xmin = Number.parseFloat(bnd.querySelector('xmin')?.textContent?.trim() || '');
+      const ymin = Number.parseFloat(bnd.querySelector('ymin')?.textContent?.trim() || '');
+      const xmax = Number.parseFloat(bnd.querySelector('xmax')?.textContent?.trim() || '');
+      const ymax = Number.parseFloat(bnd.querySelector('ymax')?.textContent?.trim() || '');
+
+      if ([xmin, ymin, xmax, ymax].some((v) => Number.isNaN(v))) {
+        errors.push(`Object #${idx + 1} (${name}): tọa độ bndbox không hợp lệ.`);
+        return;
+      }
+
+      const x1 = Math.max(0, Math.min(xmin, xmax));
+      const y1 = Math.max(0, Math.min(ymin, ymax));
+      const x2 = imageWidth > 0 ? Math.min(imageWidth, Math.max(xmin, xmax)) : Math.max(xmin, xmax);
+      const y2 = imageHeight > 0 ? Math.min(imageHeight, Math.max(ymin, ymax)) : Math.max(ymin, ymax);
+      const w = Math.max(0, x2 - x1);
+      const h = Math.max(0, y2 - y1);
+      if (w <= 0 || h <= 0) return;
+
+      boxes.push({
+        id: `gt-voc-${idx + 1}`,
+        classId: idx,
+        classLabel: name.toLowerCase(),
+        boundingBox: {
+          x: Math.round(x1 * 100) / 100,
+          y: Math.round(y1 * 100) / 100,
+          width: Math.round(w * 100) / 100,
+          height: Math.round(h * 100) / 100,
+        },
+      });
+    });
+  } catch {
+    errors.push('Lỗi khi phân tích file Pascal VOC XML.');
+  }
+
+  return { boxes, errors };
+};
+
+/**
+ * Parse Supervisely .json annotation content (supports rectangle & polygon bounding boxes).
+ */
+export const parseSuperviselyJson = (
+  jsonContent: string,
+  imageWidth: number,
+  imageHeight: number
+): { boxes: GroundTruthBox[]; errors: string[] } => {
+  const boxes: GroundTruthBox[] = [];
+  const errors: string[] = [];
+
+  try {
+    const data = JSON.parse(jsonContent);
+    const objects = Array.isArray(data?.objects) ? data.objects : [];
+
+    objects.forEach((obj: { classTitle?: string; geometryType?: string; points?: { exterior?: number[][] } }, idx: number) => {
+      const title = (obj.classTitle || 'unknown').trim().toLowerCase();
+      // Skip pure axis lines (not bounding box annotations)
+      if (title === 'axis' || obj.geometryType === 'line') return;
+
+      const exterior = obj.points?.exterior;
+      if (!Array.isArray(exterior) || exterior.length < 2) return;
+
+      const xs = exterior.map((pt) => Number(pt[0])).filter((n) => !Number.isNaN(n));
+      const ys = exterior.map((pt) => Number(pt[1])).filter((n) => !Number.isNaN(n));
+      if (xs.length < 2 || ys.length < 2) return;
+
+      const x1 = Math.max(0, Math.min(...xs));
+      const y1 = Math.max(0, Math.min(...ys));
+      const x2 = imageWidth > 0 ? Math.min(imageWidth, Math.max(...xs)) : Math.max(...xs);
+      const y2 = imageHeight > 0 ? Math.min(imageHeight, Math.max(...ys)) : Math.max(...ys);
+      const w = Math.max(0, x2 - x1);
+      const h = Math.max(0, y2 - y1);
+      if (w <= 0 || h <= 0) return;
+
+      boxes.push({
+        id: `gt-sup-${idx + 1}`,
+        classId: idx,
+        classLabel: title,
+        boundingBox: {
+          x: Math.round(x1 * 100) / 100,
+          y: Math.round(y1 * 100) / 100,
+          width: Math.round(w * 100) / 100,
+          height: Math.round(h * 100) / 100,
+        },
+      });
+    });
+  } catch {
+    errors.push('File Supervisely JSON không đúng cú pháp.');
+  }
+
+  return { boxes, errors };
+};
+
+/**
+ * Unified annotation parser supporting YOLOv5 (.txt), Pascal VOC (.xml), and Supervisely (.json).
+ */
+export const parseAnnotationFile = (
+  fileName: string,
+  content: string,
+  imageWidth: number,
+  imageHeight: number,
+  yoloPreset: 'grazpedwri' | 'binary' = 'grazpedwri'
+): { boxes: GroundTruthBox[]; errors: string[]; detectedFormat: 'yolov5' | 'pascalvoc' | 'supervisely' } => {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.xml') || content.trim().startsWith('<')) {
+    const res = parsePascalVocXml(content, imageWidth, imageHeight);
+    return { ...res, detectedFormat: 'pascalvoc' };
+  }
+  if (lower.endsWith('.json') || content.trim().startsWith('{')) {
+    const res = parseSuperviselyJson(content, imageWidth, imageHeight);
+    return { ...res, detectedFormat: 'supervisely' };
+  }
+  const classMap = yoloPreset === 'binary' ? BINARY_FRACTURE_CLASSES : GRAZPEDWRI_YOLO_CLASSES;
+  const res = parseYoloLabels(content, imageWidth, imageHeight, classMap);
+  return { ...res, detectedFormat: 'yolov5' };
 };
 
 /**

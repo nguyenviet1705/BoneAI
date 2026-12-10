@@ -27,12 +27,13 @@ import {
 import { imageService } from '../api/imageService';
 import { analysisService } from '../api/analysisService';
 import { modelService } from '../api/modelService';
+import { labelService, type LabelFormatKey } from '../api/labelService';
 import { AnalysisMode, type AnalysisResultDto } from '../types/analysis.types';
 import {
   computeDatasetBenchmarkMetrics,
   evaluateModelAgainstGroundTruth,
   getModelColor,
-  parseYoloLabels,
+  parseAnnotationFile,
   type GroundTruthBox,
 } from '../utils/detectionUtils';
 
@@ -40,6 +41,7 @@ interface PairedSample {
   baseName: string;
   imageFile: File;
   labelFile?: File;
+  datasetLabel?: { format: LabelFormatKey; fileName: string; content: string };
   status: 'queued' | 'running' | 'completed' | 'failed';
   analysisId?: string;
   analysis?: AnalysisResultDto;
@@ -77,6 +79,9 @@ export const BatchBenchmarkPage: React.FC = () => {
 
   const [samples, setSamples] = useState<PairedSample[]>([]);
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [isAutoMatching, setIsAutoMatching] = useState<boolean>(false);
+  const [datasetFormat, setDatasetFormat] = useState<LabelFormatKey>('yolov5');
+  const [onlyFractureClass, setOnlyFractureClass] = useState<boolean>(true);
   const [confThreshold, setConfThreshold] = useState<number>(0.25);
   const [iouThreshold, setIouThreshold] = useState<number>(0.5);
   const [onlyErrorsFilter, setOnlyErrorsFilter] = useState<boolean>(false);
@@ -89,10 +94,10 @@ export const BatchBenchmarkPage: React.FC = () => {
 
     Array.from(fileList).forEach((file) => {
       const lower = file.name.toLowerCase();
-      const base = stripExtension(file.name);
+      const base = stripExtension(file.name.replace(/\.(png|jpg|jpeg)\.json$/i, '.json'));
       if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) {
         imageMap.set(base, file);
-      } else if (lower.endsWith('.txt')) {
+      } else if (lower.endsWith('.txt') || lower.endsWith('.xml') || lower.endsWith('.json')) {
         labelMap.set(base, file);
       }
     });
@@ -110,6 +115,43 @@ export const BatchBenchmarkPage: React.FC = () => {
 
     paired.sort((a, b) => a.baseName.localeCompare(b.baseName));
     setSamples(paired);
+  };
+
+  const handleAutoFetchDatasetLabels = async () => {
+    if (samples.length === 0) return;
+    setIsAutoMatching(true);
+    try {
+      const updated = await Promise.all(
+        samples.map(async (sample) => {
+          if (sample.labelFile) return sample;
+          try {
+            const searchRes = await labelService.searchLabels({
+              imageName: sample.imageFile.name,
+              format: datasetFormat,
+              limit: 5,
+            });
+            const match = searchRes.exactMatches?.[0];
+            if (match) {
+              const contentRes = await labelService.getLabelContent(match.format, match.fileName);
+              return {
+                ...sample,
+                datasetLabel: {
+                  format: contentRes.format,
+                  fileName: contentRes.fileName,
+                  content: contentRes.content,
+                },
+              };
+            }
+          } catch {
+            // ignore individual lookup errors
+          }
+          return sample;
+        })
+      );
+      setSamples(updated);
+    } finally {
+      setIsAutoMatching(false);
+    }
   };
 
   const handleStartBatch = async () => {
@@ -143,16 +185,32 @@ export const BatchBenchmarkPage: React.FC = () => {
       try {
         const dims = await getImageNaturalDims(sample.imageFile);
         let gtBoxes: GroundTruthBox[] = [];
+        let resolvedLabelName: string | undefined;
+
         if (sample.labelFile) {
           const text = await sample.labelFile.text();
-          gtBoxes = parseYoloLabels(text, dims.w, dims.h).boxes;
+          resolvedLabelName = sample.labelFile.name;
+          gtBoxes = parseAnnotationFile(sample.labelFile.name, text, dims.w, dims.h, 'grazpedwri').boxes;
+        } else if (sample.datasetLabel) {
+          resolvedLabelName = sample.datasetLabel.fileName;
+          gtBoxes = parseAnnotationFile(
+            sample.datasetLabel.fileName,
+            sample.datasetLabel.content,
+            dims.w,
+            dims.h,
+            'grazpedwri'
+          ).boxes;
+        }
+
+        if (onlyFractureClass) {
+          gtBoxes = gtBoxes.filter((b) => b.classLabel.toLowerCase() === 'fracture');
         }
 
         const uploaded = await imageService.uploadImage(sample.imageFile);
         const submitted = await analysisService.submitAnalysis({
           xRayImageId: uploaded.id,
           mode: AnalysisMode.CompareAll,
-          groundTruthFileName: sample.labelFile?.name,
+          groundTruthFileName: resolvedLabelName,
           groundTruthAnnotations: gtBoxes.map((b) => ({
             className: b.classLabel,
             x: b.boundingBox.x,
@@ -294,7 +352,7 @@ export const BatchBenchmarkPage: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const pairedCount = samples.filter((s) => Boolean(s.labelFile)).length;
+  const pairedCount = samples.filter((s) => Boolean(s.labelFile || s.datasetLabel)).length;
   const progressPct =
     samples.length > 0 ? Math.round((completedSamples.length / samples.length) * 100) : 0;
 
@@ -347,7 +405,7 @@ export const BatchBenchmarkPage: React.FC = () => {
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/jpeg,image/png,.txt"
+              accept="image/jpeg,image/png,.txt,.xml,.json"
               className="hidden"
               onChange={(e) => handleFilesSelected(e.target.files)}
             />
@@ -357,8 +415,30 @@ export const BatchBenchmarkPage: React.FC = () => {
               onClick={() => fileInputRef.current?.click()}
               className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-xs disabled:opacity-50"
             >
-              Chọn tệp (Ảnh + Label)
+              Chọn ảnh (+ Label tùy chọn)
             </button>
+
+            {samples.length > 0 && !isRunning && (
+              <>
+                <select
+                  value={datasetFormat}
+                  onChange={(e) => setDatasetFormat(e.target.value as LabelFormatKey)}
+                  className="px-2.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <option value="yolov5">YOLOv5 (.txt)</option>
+                  <option value="pascalvoc">Pascal VOC (.xml)</option>
+                  <option value="supervisely">Supervisely (.json)</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={isAutoMatching}
+                  onClick={handleAutoFetchDatasetLabels}
+                  className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+                >
+                  {isAutoMatching ? 'Đang ghép nhãn...' : 'Tự ghép Label từ Dataset'}
+                </button>
+              </>
+            )}
 
             {samples.length > 0 && !isRunning && (
               <button
@@ -409,7 +489,16 @@ export const BatchBenchmarkPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyFractureClass}
+                    onChange={(e) => setOnlyFractureClass(e.target.checked)}
+                    className="rounded accent-emerald-600"
+                  />
+                  <span>Chỉ chấm lớp fracture</span>
+                </label>
                 <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300 font-semibold">
                   <span>Conf ≥ {Math.round(confThreshold * 100)}%</span>
                   <input
@@ -600,12 +689,12 @@ export const BatchBenchmarkPage: React.FC = () => {
                         {s.imageFile.name}
                       </td>
                       <td className="py-2.5 px-3 text-center">
-                        {s.labelFile ? (
+                        {s.labelFile || s.datasetLabel ? (
                           <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                            {s.labelFile.name}
+                            {s.labelFile?.name || s.datasetLabel?.fileName}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-amber-600">Thiếu .txt</span>
+                          <span className="text-[11px] text-amber-600">Chưa có label</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-center">
