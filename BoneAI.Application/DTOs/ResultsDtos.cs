@@ -63,7 +63,17 @@ public class AnalysisResultDto
     public int TotalRunsCount { get; set; }
     public int CompletedRunsCount { get; set; }
     public int FailedRunsCount { get; set; }
+    public bool HasGroundTruth { get; set; }
+    public string? GroundTruthFileName { get; set; }
+    public IReadOnlyList<GroundTruthAnnotationDto> GroundTruthAnnotations { get; set; } = Array.Empty<GroundTruthAnnotationDto>();
     public IReadOnlyList<AnalysisRunResultDto> Runs { get; set; } = Array.Empty<AnalysisRunResultDto>();
+}
+
+public class GroundTruthAnnotationDto
+{
+    public Guid Id { get; set; }
+    public string ClassLabel { get; set; } = "fracture";
+    public BoundingBoxDto BoundingBox { get; set; } = new();
 }
 
 public class ModelComparisonItemDto

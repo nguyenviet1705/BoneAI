@@ -53,6 +53,19 @@ public class ResultsService : IResultsService
         var completedRuns = runDtos.Count(r => r.Status == AnalysisRunStatus.Completed.ToString());
         var failedRuns = runDtos.Count(r => r.Status == AnalysisRunStatus.Failed.ToString());
 
+        var gtDtos = analysis.GroundTruthAnnotations.Select(g => new GroundTruthAnnotationDto
+        {
+            Id = g.Id,
+            ClassLabel = g.ClassName,
+            BoundingBox = new BoundingBoxDto
+            {
+                X = g.X,
+                Y = g.Y,
+                Width = g.Width,
+                Height = g.Height
+            }
+        }).ToList();
+
         return new AnalysisResultDto
         {
             AnalysisId = analysis.Id,
@@ -64,6 +77,9 @@ public class ResultsService : IResultsService
             TotalRunsCount = runDtos.Count,
             CompletedRunsCount = completedRuns,
             FailedRunsCount = failedRuns,
+            HasGroundTruth = analysis.HasGroundTruth,
+            GroundTruthFileName = analysis.GroundTruthFileName,
+            GroundTruthAnnotations = gtDtos,
             Runs = runDtos
         };
     }

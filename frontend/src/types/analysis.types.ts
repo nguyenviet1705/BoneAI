@@ -13,12 +13,28 @@ export type AnalysisStatus =
   | 'PartiallyCompleted'
   | 'Failed';
 
+export interface GroundTruthInputDto {
+  className: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GroundTruthAnnotationDto {
+  id: string;
+  classLabel: string;
+  boundingBox: BoundingBoxDto;
+}
+
 export interface SubmitAnalysisRequest {
   xRayImageId: string;
   mode?: AnalysisMode;
   aiModelId?: string;
   selectedModelIds?: string[];
   idempotencyKey?: string;
+  groundTruthFileName?: string;
+  groundTruthAnnotations?: GroundTruthInputDto[];
 }
 
 export interface AnalysisSubmissionResponse {
@@ -92,6 +108,9 @@ export interface AnalysisResultDto {
   totalRunsCount: number;
   completedRunsCount: number;
   failedRunsCount: number;
+  hasGroundTruth?: boolean;
+  groundTruthFileName?: string | null;
+  groundTruthAnnotations?: GroundTruthAnnotationDto[];
   runs: AnalysisRunResultDto[];
 }
 

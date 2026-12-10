@@ -96,6 +96,24 @@ if (app.Environment.IsDevelopment())
                         ALTER TABLE Analyses ADD IsDeleted BIT NOT NULL DEFAULT 0;
                     IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Analyses') AND name = 'DeletedAt')
                         ALTER TABLE Analyses ADD DeletedAt DATETIME2 NULL;
+                    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Analyses') AND name = 'HasGroundTruth')
+                        ALTER TABLE Analyses ADD HasGroundTruth BIT NOT NULL DEFAULT 0;
+                    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('Analyses') AND name = 'GroundTruthFileName')
+                        ALTER TABLE Analyses ADD GroundTruthFileName NVARCHAR(260) NULL;
+                END
+                IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'GroundTruthAnnotations')
+                BEGIN
+                    CREATE TABLE GroundTruthAnnotations (
+                        Id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+                        AnalysisId UNIQUEIDENTIFIER NOT NULL,
+                        ClassName NVARCHAR(100) NOT NULL,
+                        X DECIMAL(10, 2) NOT NULL,
+                        Y DECIMAL(10, 2) NOT NULL,
+                        Width DECIMAL(10, 2) NOT NULL,
+                        Height DECIMAL(10, 2) NOT NULL,
+                        CONSTRAINT FK_GroundTruthAnnotations_Analyses_AnalysisId FOREIGN KEY (AnalysisId) REFERENCES Analyses(Id) ON DELETE CASCADE
+                    );
+                    CREATE INDEX IX_GroundTruthAnnotations_AnalysisId ON GroundTruthAnnotations (AnalysisId);
                 END
                 IF EXISTS (SELECT 1 FROM sys.tables WHERE name = 'AnalysisRuns')
                 BEGIN
@@ -111,52 +129,41 @@ if (app.Environment.IsDevelopment())
                     IF NOT EXISTS (SELECT 1 FROM AIModels WHERE ModelKey = 'yolov8m')
                     BEGIN
                         INSERT INTO AIModels (Id, ModelKey, Name, Version, Framework, Description, IsActive, IsAvailable, CreatedAt)
-                        VALUES (NEWID(), 'yolov8m', 'YOLOv8m', '1.0 (baseline_640)', 'PyTorch', 'Baseline • 640x640 • mAP@50: 94.76% • FPS: ~64', 1, 1, SYSUTCDATETIME());
+                        VALUES (NEWID(), 'yolov8m', 'YOLOv8m Baseline Pediatric Wrist Fracture Detector', '1.0.0', 'Ultralytics', 'YOLOv8m trained on pediatric wrist fracture dataset (640x640, balanced accuracy & speed)', 1, 1, SYSUTCDATETIME());
                     END
                     ELSE
                     BEGIN
                         UPDATE AIModels 
-                        SET Name = 'YOLOv8m', Version = '1.0 (baseline_640)', IsActive = 1, IsAvailable = 1, Description = 'Baseline • 640x640 • mAP@50: 94.76% • FPS: ~64'
+                        SET Name = 'YOLOv8m Baseline Pediatric Wrist Fracture Detector', Version = '1.0.0', Framework = 'Ultralytics', IsActive = 1, IsAvailable = 1, Description = 'YOLOv8m trained on pediatric wrist fracture dataset (640x640, balanced accuracy & speed)'
                         WHERE ModelKey = 'yolov8m';
                     END
 
-                    IF NOT EXISTS (SELECT 1 FROM AIModels WHERE ModelKey = 'yolov11')
+                    IF NOT EXISTS (SELECT 1 FROM AIModels WHERE ModelKey = 'yolov8s')
                     BEGIN
                         INSERT INTO AIModels (Id, ModelKey, Name, Version, Framework, Description, IsActive, IsAvailable, CreatedAt)
-                        VALUES (NEWID(), 'yolov11', 'YOLOv11', '2.0', 'PyTorch', 'YOLOv11 wrist fracture detector • mAP@50: 95.12%', 1, 1, SYSUTCDATETIME());
+                        VALUES (NEWID(), 'yolov8s', 'YOLOv8s Lightweight Wrist Fracture Detector', '1.0.0', 'Ultralytics', 'YOLOv8s lightweight object detector trained on pediatric wrist fracture X-ray dataset (fast inference, 640x640)', 1, 1, SYSUTCDATETIME());
                     END
                     ELSE
                     BEGIN
                         UPDATE AIModels 
-                        SET Name = 'YOLOv11', Version = '2.0', IsActive = 1, IsAvailable = 1, Description = 'YOLOv11 wrist fracture detector • mAP@50: 95.12%'
-                        WHERE ModelKey = 'yolov11';
-                    END
-
-                    IF NOT EXISTS (SELECT 1 FROM AIModels WHERE ModelKey = 'yolov26')
-                    BEGIN
-                        INSERT INTO AIModels (Id, ModelKey, Name, Version, Framework, Description, IsActive, IsAvailable, CreatedAt)
-                        VALUES (NEWID(), 'yolov26', 'YOLOv26', '3.0', 'PyTorch', 'Experimental multi-scale detector • mAP@50: 93.48%', 1, 1, SYSUTCDATETIME());
-                    END
-                    ELSE
-                    BEGIN
-                        UPDATE AIModels 
-                        SET Name = 'YOLOv26', Version = '3.0', IsActive = 1, IsAvailable = 1, Description = 'Experimental multi-scale detector • mAP@50: 93.48%'
-                        WHERE ModelKey = 'yolov26';
+                        SET Name = 'YOLOv8s Lightweight Wrist Fracture Detector', Version = '1.0.0', Framework = 'Ultralytics', IsActive = 1, IsAvailable = 1, Description = 'YOLOv8s lightweight object detector trained on pediatric wrist fracture X-ray dataset (fast inference, 640x640)'
+                        WHERE ModelKey = 'yolov8s';
                     END
 
                     IF NOT EXISTS (SELECT 1 FROM AIModels WHERE ModelKey = 'faster-rcnn')
                     BEGIN
                         INSERT INTO AIModels (Id, ModelKey, Name, Version, Framework, Description, IsActive, IsAvailable, CreatedAt)
-                        VALUES (NEWID(), 'faster-rcnn', 'Faster R-CNN', '1.0', 'PyTorch', 'Two-stage detector • mAP@50: 91.20%', 1, 1, SYSUTCDATETIME());
+                        VALUES (NEWID(), 'faster-rcnn', 'Faster R-CNN ResNet50-FPN Fracture Detector', '1.0.0', 'Torchvision', 'Two-stage Faster R-CNN (ResNet50-FPN) trained on pediatric wrist fracture X-ray dataset', 1, 1, SYSUTCDATETIME());
                     END
                     ELSE
                     BEGIN
                         UPDATE AIModels 
-                        SET Name = 'Faster R-CNN', Version = '1.0', IsActive = 1, IsAvailable = 1, Description = 'Two-stage detector • mAP@50: 91.20%'
+                        SET Name = 'Faster R-CNN ResNet50-FPN Fracture Detector', Version = '1.0.0', Framework = 'Torchvision', IsActive = 1, IsAvailable = 1, Description = 'Two-stage Faster R-CNN (ResNet50-FPN) trained on pediatric wrist fracture X-ray dataset'
                         WHERE ModelKey = 'faster-rcnn';
                     END
 
-                    -- Remove legacy mock models and any linked runs so no mock data remains
+                    -- Deactivate legacy/phantom models that have no weights in AIService
+                    UPDATE AIModels SET IsActive = 0, IsAvailable = 0 WHERE ModelKey IN ('yolov11', 'yolov26');
                     DELETE FROM AnalysisRuns WHERE AIModelId IN (SELECT Id FROM AIModels WHERE ModelKey IN ('mock-wrist-yolo-v8', 'mock-carpal-det-v2', 'unloaded-faster-rcnn', 'mock-bone-fracture-v1'));
                     DELETE FROM AIModels WHERE ModelKey IN ('mock-wrist-yolo-v8', 'mock-carpal-det-v2', 'unloaded-faster-rcnn', 'mock-bone-fracture-v1');
                     DELETE FROM Analyses WHERE Id NOT IN (SELECT DISTINCT AnalysisId FROM AnalysisRuns);

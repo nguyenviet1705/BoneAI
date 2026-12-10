@@ -84,6 +84,8 @@ public class AnalysisService : IAnalysisService
 
         // 6. Create Analysis and AnalysisRuns
         var analysisId = Guid.NewGuid();
+        var hasGroundTruth = !string.IsNullOrWhiteSpace(request.GroundTruthFileName) ||
+                             (request.GroundTruthAnnotations != null && request.GroundTruthAnnotations.Count > 0);
         var analysis = new Analysis
         {
             Id = analysisId,
@@ -91,8 +93,28 @@ public class AnalysisService : IAnalysisService
             Mode = mode,
             Status = AnalysisStatus.Pending,
             CreatedAt = DateTime.UtcNow,
-            IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim()
+            IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
+            HasGroundTruth = hasGroundTruth,
+            GroundTruthFileName = string.IsNullOrWhiteSpace(request.GroundTruthFileName) ? null : request.GroundTruthFileName.Trim()
         };
+
+        if (request.GroundTruthAnnotations != null)
+        {
+            foreach (var gt in request.GroundTruthAnnotations)
+            {
+                if (gt.Width <= 0 || gt.Height <= 0) continue;
+                analysis.GroundTruthAnnotations.Add(new GroundTruthAnnotation
+                {
+                    Id = Guid.NewGuid(),
+                    AnalysisId = analysisId,
+                    ClassName = string.IsNullOrWhiteSpace(gt.ClassName) ? "fracture" : gt.ClassName.Trim(),
+                    X = gt.X,
+                    Y = gt.Y,
+                    Width = gt.Width,
+                    Height = gt.Height
+                });
+            }
+        }
 
         var runIds = new List<Guid>();
         foreach (var model in modelsToRun)

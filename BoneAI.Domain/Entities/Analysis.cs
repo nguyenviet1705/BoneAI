@@ -12,7 +12,10 @@ public class Analysis
     public string? IdempotencyKey { get; set; }
     public bool IsDeleted { get; set; } = false;
     public DateTime? DeletedAt { get; set; }
+    public bool HasGroundTruth { get; set; } = false;
+    public string? GroundTruthFileName { get; set; }
 
     public XRayImage? XRayImage { get; set; }
     public ICollection<AnalysisRun> AnalysisRuns { get; set; } = new List<AnalysisRun>();
+    public ICollection<GroundTruthAnnotation> GroundTruthAnnotations { get; set; } = new List<GroundTruthAnnotation>();
 }

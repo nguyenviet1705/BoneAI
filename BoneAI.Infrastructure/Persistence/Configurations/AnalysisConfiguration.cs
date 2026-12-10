@@ -39,6 +39,13 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
 
         builder.Property(a => a.DeletedAt);
 
+        builder.Property(a => a.HasGroundTruth)
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        builder.Property(a => a.GroundTruthFileName)
+            .HasMaxLength(260);
+
         builder.HasIndex(a => a.XRayImageId);
         builder.HasIndex(a => a.Mode);
         builder.HasIndex(a => a.Status);
@@ -54,6 +61,11 @@ public class AnalysisConfiguration : IEntityTypeConfiguration<Analysis>
         builder.HasMany(a => a.AnalysisRuns)
             .WithOne(r => r.Analysis)
             .HasForeignKey(r => r.AnalysisId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(a => a.GroundTruthAnnotations)
+            .WithOne(g => g.Analysis)
+            .HasForeignKey(g => g.AnalysisId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

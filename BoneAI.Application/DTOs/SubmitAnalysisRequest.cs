@@ -26,4 +26,23 @@ public class SubmitAnalysisRequest
     /// Optional idempotency key for preventing duplicate submissions.
     /// </summary>
     public string? IdempotencyKey { get; set; }
+
+    /// <summary>
+    /// Optional filename of the uploaded ground truth label file (e.g. image01.txt).
+    /// </summary>
+    public string? GroundTruthFileName { get; set; }
+
+    /// <summary>
+    /// Optional list of ground truth bounding boxes (in pixel coordinates) for model evaluation.
+    /// </summary>
+    public List<GroundTruthInputDto>? GroundTruthAnnotations { get; set; }
+}
+
+public class GroundTruthInputDto
+{
+    public string ClassName { get; set; } = "fracture";
+    public decimal X { get; set; }
+    public decimal Y { get; set; }
+    public decimal Width { get; set; }
+    public decimal Height { get; set; }
 }

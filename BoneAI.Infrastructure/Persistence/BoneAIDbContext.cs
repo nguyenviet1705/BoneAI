@@ -14,6 +14,7 @@ public class BoneAIDbContext : DbContext
     public DbSet<Analysis> Analyses => Set<Analysis>();
     public DbSet<AnalysisRun> AnalysisRuns => Set<AnalysisRun>();
     public DbSet<Detection> Detections => Set<Detection>();
+    public DbSet<GroundTruthAnnotation> GroundTruthAnnotations => Set<GroundTruthAnnotation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
