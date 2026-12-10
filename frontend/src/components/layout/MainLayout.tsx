@@ -5,7 +5,7 @@ import { Header } from './Header';
 
 export const MainLayout: React.FC = () => {
   return (
-    <div className="flex min-h-screen bg-brand-bg font-sans">
+    <div className="flex min-h-screen bg-brand-bg dark:bg-slate-950 font-sans transition-colors">
       {/* Sidebar cố định */}
       <Sidebar />
 
