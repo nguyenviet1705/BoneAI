@@ -156,10 +156,10 @@ public class AnalysisRepository : IAnalysisRepository
             _ => query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
         };
 
-        var items = await query
+        var rawItems = await query
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(a => new AnalysisHistoryItemDto
+            .Select(a => new
             {
                 AnalysisId = a.Id,
                 ImageId = a.XRayImageId,
@@ -174,14 +174,33 @@ public class AnalysisRepository : IAnalysisRepository
                     .Where(r => r.AIModel != null)
                     .Select(r => r.AIModel!.ModelKey)
                     .ToList(),
-                TotalDetections = a.AnalysisRuns.SelectMany(r => r.Detections).Count(),
-                MaxConfidence = a.AnalysisRuns.SelectMany(r => r.Detections).Max(d => (decimal?)d.Confidence),
+                Confidences = a.AnalysisRuns.SelectMany(r => r.Detections).Select(d => d.Confidence).ToList(),
                 TotalProcessingTimeMs = a.AnalysisRuns.Sum(r => r.ProcessingTimeMs),
                 HasGroundTruth = a.HasGroundTruth,
                 CreatedAt = a.CreatedAt,
                 CompletedAt = a.AnalysisRuns.Max(r => (DateTime?)r.CompletedAt)
             })
             .ToListAsync(cancellationToken);
+
+        var items = rawItems.Select(a => new AnalysisHistoryItemDto
+        {
+            AnalysisId = a.AnalysisId,
+            ImageId = a.ImageId,
+            FileName = a.FileName,
+            OriginalImageUrl = a.OriginalImageUrl,
+            Mode = a.Mode,
+            Status = a.Status,
+            ModelCount = a.ModelCount,
+            CompletedModelCount = a.CompletedModelCount,
+            FailedModelCount = a.FailedModelCount,
+            ModelKeys = a.ModelKeys,
+            TotalDetections = a.Confidences.Count,
+            MaxConfidence = a.Confidences.Count > 0 ? a.Confidences.Max() : null,
+            TotalProcessingTimeMs = a.TotalProcessingTimeMs,
+            HasGroundTruth = a.HasGroundTruth,
+            CreatedAt = a.CreatedAt,
+            CompletedAt = a.CompletedAt
+        }).ToList();
 
         return (items, totalCount);
     }
