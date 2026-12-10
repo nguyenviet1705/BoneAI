@@ -85,7 +85,74 @@ if (app.Environment.IsDevelopment())
     var dbContext = scope.ServiceProvider.GetRequiredService<BoneAI.Infrastructure.Persistence.BoneAIDbContext>();
     try
     {
-        if (dbContext.Database.IsSqlServer())
+        if (dbContext.Database.IsSqlite())
+        {
+            dbContext.Database.EnsureCreated();
+            // Enable WAL mode for smooth concurrent reads/writes with background worker
+            dbContext.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
+            dbContext.Database.ExecuteSqlRaw("PRAGMA busy_timeout=5000;");
+
+            // Seed the 3 real AI models via EF Core
+            var seedModels = new[]
+            {
+                new BoneAI.Domain.Entities.AIModel
+                {
+                    Id = Guid.NewGuid(),
+                    ModelKey = "yolov8m",
+                    Name = "YOLOv8m Baseline Pediatric Wrist Fracture Detector",
+                    Version = "1.0.0",
+                    Framework = "Ultralytics",
+                    Description = "YOLOv8m trained on pediatric wrist fracture dataset (640x640, balanced accuracy & speed)",
+                    IsActive = true,
+                    IsAvailable = true,
+                    CreatedAt = DateTime.UtcNow
+                },
+                new BoneAI.Domain.Entities.AIModel
+                {
+                    Id = Guid.NewGuid(),
+                    ModelKey = "yolov8s",
+                    Name = "YOLOv8s Lightweight Wrist Fracture Detector",
+                    Version = "1.0.0",
+                    Framework = "Ultralytics",
+                    Description = "YOLOv8s lightweight object detector trained on pediatric wrist fracture X-ray dataset (fast inference, 640x640)",
+                    IsActive = true,
+                    IsAvailable = true,
+                    CreatedAt = DateTime.UtcNow
+                },
+                new BoneAI.Domain.Entities.AIModel
+                {
+                    Id = Guid.NewGuid(),
+                    ModelKey = "faster-rcnn",
+                    Name = "Faster R-CNN ResNet50-FPN Fracture Detector",
+                    Version = "1.0.0",
+                    Framework = "Torchvision",
+                    Description = "Two-stage Faster R-CNN (ResNet50-FPN) trained on pediatric wrist fracture X-ray dataset",
+                    IsActive = true,
+                    IsAvailable = true,
+                    CreatedAt = DateTime.UtcNow
+                }
+            };
+
+            foreach (var m in seedModels)
+            {
+                var existing = dbContext.AIModels.FirstOrDefault(x => x.ModelKey == m.ModelKey);
+                if (existing == null)
+                {
+                    dbContext.AIModels.Add(m);
+                }
+                else
+                {
+                    existing.Name = m.Name;
+                    existing.Version = m.Version;
+                    existing.Framework = m.Framework;
+                    existing.Description = m.Description;
+                    existing.IsActive = true;
+                    existing.IsAvailable = true;
+                }
+            }
+            dbContext.SaveChanges();
+        }
+        else if (dbContext.Database.IsSqlServer())
         {
             dbContext.Database.EnsureCreated();
 

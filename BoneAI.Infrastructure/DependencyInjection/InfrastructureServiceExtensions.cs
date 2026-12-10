@@ -16,15 +16,39 @@ public static class InfrastructureServiceExtensions
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' was not found.");
 
-        services.AddDbContext<BoneAIDbContext>(options =>
-            options.UseSqlServer(connectionString, sqlOptions =>
+        var isSqlite = connectionString.Contains("Data Source=", StringComparison.OrdinalIgnoreCase) &&
+                       !connectionString.Contains("Server=", StringComparison.OrdinalIgnoreCase);
+
+        if (isSqlite)
+        {
+            // Ensure parent directory for SQLite database file exists
+            var dataSourcePrefix = "Data Source=";
+            var idx = connectionString.IndexOf(dataSourcePrefix, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
             {
-                sqlOptions.MigrationsAssembly(typeof(BoneAIDbContext).Assembly.FullName);
-                sqlOptions.EnableRetryOnFailure(
-                    maxRetryCount: 3,
-                    maxRetryDelay: TimeSpan.FromSeconds(5),
-                    errorNumbersToAdd: null);
-            }));
+                var pathPart = connectionString[(idx + dataSourcePrefix.Length)..].Split(';')[0].Trim();
+                var dir = Path.GetDirectoryName(pathPart);
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+            }
+
+            services.AddDbContext<BoneAIDbContext>(options =>
+                options.UseSqlite(connectionString));
+        }
+        else
+        {
+            services.AddDbContext<BoneAIDbContext>(options =>
+                options.UseSqlServer(connectionString, sqlOptions =>
+                {
+                    sqlOptions.MigrationsAssembly(typeof(BoneAIDbContext).Assembly.FullName);
+                    sqlOptions.EnableRetryOnFailure(
+                        maxRetryCount: 3,
+                        maxRetryDelay: TimeSpan.FromSeconds(5),
+                        errorNumbersToAdd: null);
+                }));
+        }
 
         // Configure Image Storage Options
         services.Configure<ImageStorageOptions>(configuration.GetSection(ImageStorageOptions.SectionName));
