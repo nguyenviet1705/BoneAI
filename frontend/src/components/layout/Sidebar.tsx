@@ -4,7 +4,9 @@ import {
   LayoutDashboard, 
   Scan, 
   Clock, 
-  HeartHandshake
+  HeartHandshake,
+  GitCompare,
+  BarChart3
 } from 'lucide-react';
 import { HandXRayIcon } from '../common/HandXRayIcon';
 
@@ -19,6 +21,16 @@ export const Sidebar: React.FC = () => {
       label: 'Phân tích ảnh',
       path: '/analyze',
       icon: Scan,
+    },
+    {
+      label: 'So sánh & Nhãn gốc',
+      path: '/compare',
+      icon: GitCompare,
+    },
+    {
+      label: 'Batch Benchmark',
+      path: '/benchmark',
+      icon: BarChart3,
     },
     {
       label: 'Lịch sử',
