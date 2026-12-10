@@ -1,0 +1,23 @@
+modelKey: "faster-rcnn"
+modelName: "Faster R-CNN ResNet50-FPN Fracture Detector"
+version: "1.0.0"
+framework: "Torchvision"
+adapterId: "faster_rcnn"
+artifactFile: "weights/fastr-cnn.pth"
+isActive: true
+description: "Two-stage Faster R-CNN (ResNet50-FPN) trained on pediatric wrist fracture X-ray dataset"
+supportedInputFormats:
+  - "image/jpeg"
+  - "image/png"
+classMapping:
+  "1": "fracture"
+preprocessing:
+  inputSize: [800, 800]
+  normalize: true
+postprocessing:
+  confidenceThreshold: 0.15
+  iouThreshold: 0.45
+inputRequirements:
+  minWidth: 64
+  minHeight: 64
+  maxFileSizeMb: 30

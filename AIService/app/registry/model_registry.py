@@ -208,10 +208,21 @@ class ModelRegistry:
                 rect=rect_opt
             )
         elif adapter_id in ("torchvision", "faster_rcnn") and artifact_path:
+            iou_thresh = (
+                manifest.postprocessing.iouThreshold
+                if manifest.postprocessing and hasattr(manifest.postprocessing, "iouThreshold")
+                else 0.45
+            )
+            conf_thresh = (
+                manifest.postprocessing.confidenceThreshold
+                if manifest.postprocessing and hasattr(manifest.postprocessing, "confidenceThreshold")
+                else 0.15
+            )
             return TorchvisionFasterRCNNAdapter(
                 model_key=manifest.modelKey,
                 artifact_path=artifact_path,
-                confidence_threshold=manifest.postprocessing.confidenceThreshold,
+                confidence_threshold=conf_thresh,
+                iou_threshold=iou_thresh,
                 class_mapping=manifest.classMapping
             )
         return None

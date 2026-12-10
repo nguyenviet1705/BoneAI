@@ -1,0 +1,23 @@
+modelKey: "yolov8s"
+modelName: "YOLOv8s Lightweight Wrist Fracture Detector"
+version: "1.0.0"
+framework: "Ultralytics"
+adapterId: "yolo"
+artifactFile: "weights/yolov8s.pt"
+isActive: true
+description: "YOLOv8s lightweight object detector trained on pediatric wrist fracture X-ray dataset (fast inference, 640x640)"
+supportedInputFormats:
+  - "image/jpeg"
+  - "image/png"
+classMapping:
+  "0": "fracture"
+preprocessing:
+  inputSize: [640, 640]
+  normalize: true
+postprocessing:
+  confidenceThreshold: 0.15
+  iouThreshold: 0.45
+inputRequirements:
+  minWidth: 64
+  minHeight: 64
+  maxFileSizeMb: 30

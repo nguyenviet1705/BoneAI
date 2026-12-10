@@ -4,10 +4,11 @@ import type { AIModel } from '../../types/model.types';
 
 interface Props {
   isOpen: boolean;
+  models?: AIModel[];
   model?: AIModel | null;
 }
 
-const ProgressModalContent: React.FC<{ model?: AIModel | null }> = ({ model }) => {
+const ProgressModalContent: React.FC<{ models: AIModel[] }> = ({ models }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   useEffect(() => {
@@ -16,6 +17,11 @@ const ProgressModalContent: React.FC<{ model?: AIModel | null }> = ({ model }) =
     }, 100);
     return () => clearInterval(interval);
   }, []);
+
+  const displayModels =
+    models.length > 0
+      ? models
+      : [{ id: 'default', modelKey: 'yolov8m', name: 'AI Model', version: '1.0', framework: 'PyTorch', isActive: true, isAvailable: true }];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -31,32 +37,39 @@ const ProgressModalContent: React.FC<{ model?: AIModel | null }> = ({ model }) =
         {/* Title & Description */}
         <div className="space-y-1.5">
           <h3 className="text-lg font-bold text-slate-800">
-            Đang phân tích ảnh X-quang...
+            Đang khởi chạy {displayModels.length > 1 ? `${displayModels.length} mô hình AI` : 'mô hình AI'}...
           </h3>
           <p className="text-xs text-slate-500 max-w-xs mx-auto">
-            Hệ thống đang truyền ảnh vào mô hình AI để nhận diện các vùng nghi ngờ gãy xương cổ tay.
+            Hệ thống đang đẩy ảnh X-quang vào hàng đợi suy luận để nhận diện vùng nghi ngờ gãy xương cổ tay.
           </p>
         </div>
 
-        {/* Model Status */}
+        {/* Model Status List */}
         <div className="space-y-2 text-left bg-slate-50 p-3.5 rounded-2xl border border-slate-200/60">
           <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-            <span>Tiến trình xử lý</span>
+            <span>Tiến trình xử lý ({displayModels.length} mô hình)</span>
             <span className="flex items-center gap-1 font-mono text-blue-600 font-semibold normal-case">
               <Clock className="w-3 h-3" />
               {elapsedSeconds.toFixed(1)}s
             </span>
           </div>
 
-          <div className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white border border-slate-100">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-3.5 h-3.5 text-blue-600" />
-              <span className="font-semibold text-slate-700">{model?.name || 'YOLOv8m'}</span>
-            </div>
-            <span className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-medium">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Đang xử lý
-            </span>
+          <div className="space-y-1.5 max-h-40 overflow-y-auto">
+            {displayModels.map((m) => (
+              <div
+                key={m.id}
+                className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white border border-slate-100"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Cpu className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="font-semibold text-slate-700 truncate">{m.name}</span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] text-blue-600 font-medium shrink-0">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Đang gửi
+                </span>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -66,14 +79,15 @@ const ProgressModalContent: React.FC<{ model?: AIModel | null }> = ({ model }) =
         </div>
 
         <p className="text-[11px] text-slate-400">
-          * Quá trình thường mất từ 1 đến 3 giây.
+          * Bạn sẽ được chuyển sang trang kết quả ngay khi phiên phân tích được tạo.
         </p>
       </div>
     </div>
   );
 };
 
-export const AnalysisProgressModal: React.FC<Props> = ({ isOpen, model }) => {
+export const AnalysisProgressModal: React.FC<Props> = ({ isOpen, models, model }) => {
   if (!isOpen) return null;
-  return <ProgressModalContent model={model} />;
+  const resolvedModels = models && models.length > 0 ? models : model ? [model] : [];
+  return <ProgressModalContent models={resolvedModels} />;
 };

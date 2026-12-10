@@ -15,7 +15,7 @@ preprocessing:
   inputSize: [640, 640]
   normalize: true
 postprocessing:
-  confidenceThreshold: 0.20
+  confidenceThreshold: 0.15
   iouThreshold: 0.45
 inputRequirements:
   minWidth: 64
