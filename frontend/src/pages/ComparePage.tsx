@@ -23,7 +23,9 @@ import { imageService } from '../api/imageService';
 import { analysisService } from '../api/analysisService';
 import { modelService } from '../api/modelService';
 import {
+  indexBrowserLabelFolder,
   labelService,
+  stripLabelBaseName,
   type DatasetLabelFileItem,
   type LabelFormatKey,
 } from '../api/labelService';
@@ -48,6 +50,17 @@ export const ComparePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const imageInputRef = useRef<HTMLInputElement>(null);
   const labelInputRef = useRef<HTMLInputElement>(null);
+  const labelFolderInputRef = useRef<HTMLInputElement>(null);
+
+  // User-selected label folder (either browser webkitdirectory OR saved local path)
+  const [browserFolderName, setBrowserFolderName] = useState<string>('');
+  const [browserLabelItems, setBrowserLabelItems] = useState<DatasetLabelFileItem[]>([]);
+  const [browserLabelMap, setBrowserLabelMap] = useState<Map<string, DatasetLabelFileItem[]>>(
+    () => new Map()
+  );
+  const [savedFolderPath, setSavedFolderPath] = useState<string>(() =>
+    labelService.getSavedFolderPath()
+  );
 
   // Input state
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -154,11 +167,22 @@ export const ComparePage: React.FC = () => {
     }
   }, [rawLabelText, labelFileName, imageDims, yoloPreset]);
 
-  // Load a specific label item from Backend Dataset Folder
+  // Load a specific label item (either from browser folder File or from Backend saved path)
   const loadDatasetLabelItem = async (item: DatasetLabelFileItem) => {
     setError(null);
     try {
-      const res = await labelService.getLabelContent(item.format, item.fileName);
+      if (item.localFile) {
+        const text = await item.localFile.text();
+        setLabelFileName(item.fileName);
+        setLabelFormat(item.format);
+        setRawLabelText(text);
+        return;
+      }
+      const res = await labelService.getLabelContent(
+        item.format,
+        item.fileName,
+        savedFolderPath || undefined
+      );
       setLabelFileName(res.fileName);
       setLabelFormat(res.format);
       setRawLabelText(res.content);
@@ -167,11 +191,40 @@ export const ComparePage: React.FC = () => {
     }
   };
 
-  // Auto-search matching labels in F:\admin\Download\folder_structure whenever an image is selected
-  const searchMatchingLabelsForImage = async (fileName: string) => {
+  // Search matching labels for an image from either browser-picked folder OR saved path
+  const searchMatchingLabelsForImage = async (
+    fileName: string,
+    overrideMap?: Map<string, DatasetLabelFileItem[]>,
+    overrideSavedPath?: string
+  ) => {
+    const activeMap = overrideMap ?? browserLabelMap;
+    const activePath = overrideSavedPath ?? savedFolderPath;
+
+    // 1. Check user-picked browser folder first (zero backend dependency)
+    if (activeMap.size > 0) {
+      const base = stripLabelBaseName(fileName).toLowerCase();
+      const matches = (activeMap.get(base) || []).map((m) => ({ ...m, isExactMatch: true }));
+      setMatchedDatasetLabels(matches);
+      if (matches.length > 0) {
+        const preferred =
+          matches.find((m) => m.format === 'yolov5') ||
+          matches.find((m) => m.format === 'pascalvoc') ||
+          matches[0];
+        await loadDatasetLabelItem(preferred);
+      }
+      return;
+    }
+
+    // 2. Fallback to saved local folder path via Backend API (if configured)
+    if (!activePath.trim()) {
+      setMatchedDatasetLabels([]);
+      return;
+    }
+
     setIsSearchingLabels(true);
     try {
       const res = await labelService.searchLabels({
+        rootPath: activePath.trim(),
         imageName: fileName,
         format: 'all',
         limit: 10,
@@ -179,7 +232,6 @@ export const ComparePage: React.FC = () => {
       const matches = res.exactMatches || [];
       setMatchedDatasetLabels(matches);
 
-      // Auto-load the exact matching yolov5 (or first available) label file
       if (matches.length > 0) {
         const preferred =
           matches.find((m) => m.format === 'yolov5') ||
@@ -192,6 +244,28 @@ export const ComparePage: React.FC = () => {
       setMatchedDatasetLabels([]);
     } finally {
       setIsSearchingLabels(false);
+    }
+  };
+
+  const handlePickBrowserLabelFolder = (fileList: FileList) => {
+    const indexed = indexBrowserLabelFolder(fileList);
+    setBrowserFolderName(indexed.folderName);
+    setBrowserLabelItems(indexed.items);
+    setBrowserLabelMap(indexed.byBaseName);
+    if (imageFileName) {
+      searchMatchingLabelsForImage(imageFileName, indexed.byBaseName);
+    }
+  };
+
+  const handleSaveFolderPath = (nextPath: string) => {
+    labelService.saveFolderPath(nextPath);
+    setSavedFolderPath(nextPath.trim());
+    // Clear browser folder when switching to saved path
+    setBrowserFolderName('');
+    setBrowserLabelItems([]);
+    setBrowserLabelMap(new Map());
+    if (imageFileName && nextPath.trim()) {
+      searchMatchingLabelsForImage(imageFileName, new Map(), nextPath.trim());
     }
   };
 
@@ -576,14 +650,41 @@ export const ComparePage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={labelFolderInputRef}
+                type="file"
+                multiple
+                // @ts-expect-error webkitdirectory is supported by Chromium/Edge/Firefox/Safari
+                webkitdirectory=""
+                directory=""
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    handlePickBrowserLabelFolder(e.target.files);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => labelFolderInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+              >
+                <FolderSearch className="w-3.5 h-3.5" />
+                <span>
+                  {browserFolderName
+                    ? `Đổi thư mục (${browserFolderName})`
+                    : 'Chọn thư mục Label'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 disabled={isRunning}
                 onClick={() => setIsLabelPickerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
               >
-                <FolderSearch className="w-3.5 h-3.5" />
-                <span>Tìm &amp; Chọn trong thư mục Dataset</span>
+                Lọc / Nhập đường dẫn
               </button>
 
               <input
@@ -602,7 +703,7 @@ export const ComparePage: React.FC = () => {
                 onClick={() => labelInputRef.current?.click()}
                 className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-xs transition-colors disabled:opacity-50"
               >
-                Tải file từ máy
+                Chọn 1 file lẻ
               </button>
             </div>
           </div>
@@ -1131,6 +1232,11 @@ export const ComparePage: React.FC = () => {
         isOpen={isLabelPickerOpen}
         onClose={() => setIsLabelPickerOpen(false)}
         imageFileName={imageFileName}
+        browserFolderName={browserFolderName}
+        browserLabelItems={browserLabelItems}
+        onPickBrowserFolder={handlePickBrowserLabelFolder}
+        savedFolderPath={savedFolderPath}
+        onSaveFolderPath={handleSaveFolderPath}
         onSelectLabelFile={loadDatasetLabelItem}
       />
     </div>

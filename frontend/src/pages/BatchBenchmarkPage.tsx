@@ -27,7 +27,11 @@ import {
 import { imageService } from '../api/imageService';
 import { analysisService } from '../api/analysisService';
 import { modelService } from '../api/modelService';
-import { labelService, type LabelFormatKey } from '../api/labelService';
+import {
+  indexBrowserLabelFolder,
+  stripLabelBaseName,
+  type LabelFormatKey,
+} from '../api/labelService';
 import { AnalysisMode, type AnalysisResultDto } from '../types/analysis.types';
 import {
   computeDatasetBenchmarkMetrics,
@@ -75,6 +79,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const BatchBenchmarkPage: React.FC = () => {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const labelFolderInputRef = useRef<HTMLInputElement>(null);
   const cancelFlagRef = useRef<boolean>(false);
 
   const [samples, setSamples] = useState<PairedSample[]>([]);
@@ -117,33 +122,28 @@ export const BatchBenchmarkPage: React.FC = () => {
     setSamples(paired);
   };
 
-  const handleAutoFetchDatasetLabels = async () => {
+  const handlePickLabelFolderForBatch = async (fileList: FileList) => {
     if (samples.length === 0) return;
     setIsAutoMatching(true);
     try {
+      const indexed = indexBrowserLabelFolder(fileList);
       const updated = await Promise.all(
         samples.map(async (sample) => {
           if (sample.labelFile) return sample;
-          try {
-            const searchRes = await labelService.searchLabels({
-              imageName: sample.imageFile.name,
-              format: datasetFormat,
-              limit: 5,
-            });
-            const match = searchRes.exactMatches?.[0];
-            if (match) {
-              const contentRes = await labelService.getLabelContent(match.format, match.fileName);
-              return {
-                ...sample,
-                datasetLabel: {
-                  format: contentRes.format,
-                  fileName: contentRes.fileName,
-                  content: contentRes.content,
-                },
-              };
-            }
-          } catch {
-            // ignore individual lookup errors
+          const base = stripLabelBaseName(sample.imageFile.name).toLowerCase();
+          const candidates = indexed.byBaseName.get(base) || [];
+          const match =
+            candidates.find((c) => c.format === datasetFormat) || candidates[0];
+          if (match?.localFile) {
+            const content = await match.localFile.text();
+            return {
+              ...sample,
+              datasetLabel: {
+                format: match.format,
+                fileName: match.fileName,
+                content,
+              },
+            };
           }
           return sample;
         })
@@ -425,17 +425,31 @@ export const BatchBenchmarkPage: React.FC = () => {
                   onChange={(e) => setDatasetFormat(e.target.value as LabelFormatKey)}
                   className="px-2.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  <option value="yolov5">YOLOv5 (.txt)</option>
-                  <option value="pascalvoc">Pascal VOC (.xml)</option>
-                  <option value="supervisely">Supervisely (.json)</option>
+                  <option value="yolov5">Ưu tiên: YOLOv5 (.txt)</option>
+                  <option value="pascalvoc">Ưu tiên: Pascal VOC (.xml)</option>
+                  <option value="supervisely">Ưu tiên: Supervisely (.json)</option>
                 </select>
+                <input
+                  ref={labelFolderInputRef}
+                  type="file"
+                  multiple
+                  // @ts-expect-error webkitdirectory is supported by Chromium/Edge/Firefox/Safari
+                  webkitdirectory=""
+                  directory=""
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      handlePickLabelFolderForBatch(e.target.files);
+                    }
+                  }}
+                />
                 <button
                   type="button"
                   disabled={isAutoMatching}
-                  onClick={handleAutoFetchDatasetLabels}
+                  onClick={() => labelFolderInputRef.current?.click()}
                   className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs disabled:opacity-50"
                 >
-                  {isAutoMatching ? 'Đang ghép nhãn...' : 'Tự ghép Label từ Dataset'}
+                  {isAutoMatching ? 'Đang ghép nhãn...' : 'Chọn thư mục Label để ghép'}
                 </button>
               </>
             )}

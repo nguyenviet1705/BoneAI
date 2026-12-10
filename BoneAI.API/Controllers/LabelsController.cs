@@ -7,7 +7,7 @@ namespace BoneAI.API.Controllers;
 [Produces("application/json")]
 public class LabelsController : ControllerBase
 {
-    private readonly string _rootPath;
+    private readonly string _configuredRootPath;
     private readonly ILogger<LabelsController> _logger;
 
     private static readonly Dictionary<string, (string SubPath, string Extension, string DisplayName)> FormatMap =
@@ -20,56 +20,110 @@ public class LabelsController : ControllerBase
 
     public LabelsController(IConfiguration configuration, ILogger<LabelsController> logger)
     {
-        _rootPath = configuration["DatasetLabels:RootPath"] ?? @"F:\admin\Download\folder_structure";
+        _configuredRootPath = configuration["DatasetLabels:RootPath"] ?? string.Empty;
         _logger = logger;
     }
 
+    private string ResolveRootPath(string? requestedRootPath)
+    {
+        var raw = !string.IsNullOrWhiteSpace(requestedRootPath)
+            ? requestedRootPath.Trim()
+            : _configuredRootPath.Trim();
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return Path.GetFullPath(raw);
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string? ResolveFormatDirectory(string rootPath, string formatKey)
+    {
+        if (!FormatMap.TryGetValue(formatKey, out var fmt))
+        {
+            return null;
+        }
+
+        // 1. Standard nested GRAZPEDWRI-DX dataset layout
+        var nested = Path.Combine(rootPath, fmt.SubPath);
+        if (Directory.Exists(nested))
+        {
+            return nested;
+        }
+
+        // 2. Fallback: user selected a flat folder directly containing .txt / .xml / .json files
+        if (Directory.Exists(rootPath))
+        {
+            try
+            {
+                if (Directory.EnumerateFiles(rootPath, $"*{fmt.Extension}", SearchOption.TopDirectoryOnly).Any())
+                {
+                    return rootPath;
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
-    /// Returns configured dataset label root path and available annotation format directories.
+    /// Checks whether a given or configured dataset label folder exists and which formats it contains.
     /// </summary>
     [HttpGet("config")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetConfig()
+    public IActionResult GetConfig([FromQuery] string? rootPath)
     {
-        var exists = Directory.Exists(_rootPath);
-        var formats = FormatMap.Select(kvp =>
+        var resolved = ResolveRootPath(rootPath);
+        var exists = !string.IsNullOrWhiteSpace(resolved) && Directory.Exists(resolved);
+        var formats = FormatMap.Select(kvp => new
         {
-            var fullDir = Path.Combine(_rootPath, kvp.Value.SubPath);
-            var dirExists = Directory.Exists(fullDir);
-            return new
-            {
-                key = kvp.Key,
-                displayName = kvp.Value.DisplayName,
-                extension = kvp.Value.Extension,
-                available = dirExists
-            };
+            key = kvp.Key,
+            displayName = kvp.Value.DisplayName,
+            extension = kvp.Value.Extension,
+            available = exists && ResolveFormatDirectory(resolved, kvp.Key) != null
         }).ToList();
 
         return Ok(new
         {
-            rootPath = _rootPath,
+            rootPath = resolved,
             exists,
             formats
         });
     }
 
     /// <summary>
-    /// Searches label files in the dataset folder, prioritizing exact matches for the selected image name.
+    /// Searches label files in the user-specified or configured dataset folder,
+    /// prioritizing exact matches for the selected image name.
     /// </summary>
     [HttpGet("search")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult Search(
+        [FromQuery] string? rootPath,
         [FromQuery] string? imageName,
         [FromQuery] string? q,
         [FromQuery] string format = "all",
         [FromQuery] int limit = 30)
     {
         limit = Math.Clamp(limit, 1, 100);
-        if (!Directory.Exists(_rootPath))
+        var resolved = ResolveRootPath(rootPath);
+
+        if (string.IsNullOrWhiteSpace(resolved) || !Directory.Exists(resolved))
         {
             return Ok(new
             {
-                rootPath = _rootPath,
+                rootPath = resolved,
                 exists = false,
                 baseName = string.Empty,
                 exactMatches = Array.Empty<object>(),
@@ -97,11 +151,10 @@ public class LabelsController : ControllerBase
         {
             foreach (var fmtKey in targetFormats)
             {
-                var (subPath, ext, displayName) = FormatMap[fmtKey];
-                var dir = Path.Combine(_rootPath, subPath);
-                if (!Directory.Exists(dir)) continue;
+                var (_, ext, displayName) = FormatMap[fmtKey];
+                var dir = ResolveFormatDirectory(resolved, fmtKey);
+                if (dir == null) continue;
 
-                // Supervisely files can be either "<base>.json" or "<base>.png.json"
                 var candidates = fmtKey == "supervisely"
                     ? new[] { $"{baseName}{ext}", $"{baseName}.png{ext}", $"{baseName}.jpg{ext}" }
                     : new[] { $"{baseName}{ext}" };
@@ -126,13 +179,13 @@ public class LabelsController : ControllerBase
             }
         }
 
-        // 2. Filtered directory enumeration (matching searchTerm)
+        // 2. Filtered directory enumeration matching searchTerm
         var perFormatLimit = Math.Max(10, limit / Math.Max(1, targetFormats.Count));
         foreach (var fmtKey in targetFormats)
         {
-            var (subPath, ext, displayName) = FormatMap[fmtKey];
-            var dir = Path.Combine(_rootPath, subPath);
-            if (!Directory.Exists(dir)) continue;
+            var (_, ext, displayName) = FormatMap[fmtKey];
+            var dir = ResolveFormatDirectory(resolved, fmtKey);
+            if (dir == null) continue;
 
             try
             {
@@ -167,7 +220,7 @@ public class LabelsController : ControllerBase
 
         return Ok(new
         {
-            rootPath = _rootPath,
+            rootPath = resolved,
             exists = true,
             baseName,
             searchTerm,
@@ -177,18 +230,25 @@ public class LabelsController : ControllerBase
     }
 
     /// <summary>
-    /// Reads the raw text content of a specific label file from one of the configured dataset format folders.
+    /// Reads the raw text content of a specific label file from the user-specified or configured dataset folder.
     /// </summary>
     [HttpGet("content")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetContent(
+        [FromQuery] string? rootPath,
         [FromQuery] string format,
         [FromQuery] string fileName,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(format) || !FormatMap.TryGetValue(format.Trim(), out var fmt))
+        var resolved = ResolveRootPath(rootPath);
+        if (string.IsNullOrWhiteSpace(resolved) || !Directory.Exists(resolved))
+        {
+            return BadRequest(new { message = "Dataset label folder is not configured or does not exist." });
+        }
+
+        if (string.IsNullOrWhiteSpace(format) || !FormatMap.ContainsKey(format.Trim()))
         {
             return BadRequest(new { message = "Unsupported label format. Allowed: yolov5, pascalvoc, supervisely." });
         }
@@ -198,16 +258,21 @@ public class LabelsController : ControllerBase
             return BadRequest(new { message = "fileName is required." });
         }
 
-        // Strict path traversal guard: only allow a plain file name
         var safeFileName = Path.GetFileName(fileName.Trim());
         if (safeFileName != fileName.Trim() || safeFileName.Contains(".."))
         {
             return BadRequest(new { message = "Invalid fileName." });
         }
 
-        var dir = Path.GetFullPath(Path.Combine(_rootPath, fmt.SubPath));
-        var fullPath = Path.GetFullPath(Path.Combine(dir, safeFileName));
-        if (!fullPath.StartsWith(dir, StringComparison.OrdinalIgnoreCase))
+        var dir = ResolveFormatDirectory(resolved, format.Trim());
+        if (dir == null)
+        {
+            return NotFound(new { message = $"Format directory for '{format}' was not found inside '{resolved}'." });
+        }
+
+        var fullDir = Path.GetFullPath(dir);
+        var fullPath = Path.GetFullPath(Path.Combine(fullDir, safeFileName));
+        if (!fullPath.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase))
         {
             return BadRequest(new { message = "Access denied outside dataset label directory." });
         }
