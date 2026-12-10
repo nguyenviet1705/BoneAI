@@ -3,6 +3,12 @@ export interface GetHistoryQuery {
   pageSize?: number;
   status?: string;
   modelId?: string;
+  search?: string;
+  mode?: string;
+  detectionOutcome?: string;
+  hasGroundTruth?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
 }
@@ -10,17 +16,20 @@ export interface GetHistoryQuery {
 export interface AnalysisHistoryItemDto {
   analysisId: string;
   imageId: string;
+  fileName?: string;
   originalImageUrl: string;
+  mode?: string;
   status: string;
   modelCount: number;
   completedModelCount: number;
   failedModelCount: number;
+  modelKeys?: string[];
+  totalDetections?: number;
+  maxConfidence?: number | null;
+  totalProcessingTimeMs?: number | null;
+  hasGroundTruth?: boolean;
   createdAt: string;
   completedAt?: string;
-  // Augmented UI fields
-  fileName?: string;
-  modelName?: string;
-  detectionCount?: number;
 }
 
 export interface PaginationMetadataDto {

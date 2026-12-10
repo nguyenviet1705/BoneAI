@@ -20,6 +20,7 @@ public class AnalysisRepository : IAnalysisRepository
     {
         return await _context.Analyses
             .Include(a => a.XRayImage)
+            .Include(a => a.GroundTruthAnnotations)
             .Include(a => a.AnalysisRuns)
                 .ThenInclude(r => r.AIModel)
             .Include(a => a.AnalysisRuns)
@@ -50,13 +51,44 @@ public class AnalysisRepository : IAnalysisRepository
         return await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<(IReadOnlyList<AnalysisHistoryItemDto> Items, int TotalCount)> GetPagedHistoryAsync(
+    public Task<(IReadOnlyList<AnalysisHistoryItemDto> Items, int TotalCount)> GetPagedHistoryAsync(
         int page,
         int pageSize,
         AnalysisStatus? status,
         Guid? modelId,
         string sortBy,
         string sortOrder,
+        CancellationToken cancellationToken = default)
+    {
+        return GetPagedHistoryFilteredAsync(
+            page,
+            pageSize,
+            status,
+            modelId,
+            sortBy,
+            sortOrder,
+            search: null,
+            mode: null,
+            detectionOutcome: null,
+            hasGroundTruth: null,
+            dateFrom: null,
+            dateTo: null,
+            cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<AnalysisHistoryItemDto> Items, int TotalCount)> GetPagedHistoryFilteredAsync(
+        int page,
+        int pageSize,
+        AnalysisStatus? status,
+        Guid? modelId,
+        string sortBy,
+        string sortOrder,
+        string? search,
+        AnalysisMode? mode,
+        string? detectionOutcome,
+        bool? hasGroundTruth,
+        DateTime? dateFrom,
+        DateTime? dateTo,
         CancellationToken cancellationToken = default)
     {
         var query = _context.Analyses.AsNoTracking();
@@ -69,6 +101,48 @@ public class AnalysisRepository : IAnalysisRepository
         if (modelId.HasValue)
         {
             query = query.Where(a => a.AnalysisRuns.Any(r => r.AIModelId == modelId.Value));
+        }
+
+        if (mode.HasValue)
+        {
+            query = query.Where(a => a.Mode == mode.Value);
+        }
+
+        if (hasGroundTruth.HasValue)
+        {
+            query = query.Where(a => a.HasGroundTruth == hasGroundTruth.Value);
+        }
+
+        if (dateFrom.HasValue)
+        {
+            query = query.Where(a => a.CreatedAt >= dateFrom.Value);
+        }
+
+        if (dateTo.HasValue)
+        {
+            query = query.Where(a => a.CreatedAt <= dateTo.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(detectionOutcome))
+        {
+            var outcome = detectionOutcome.Trim().ToLowerInvariant();
+            if (outcome == "positive")
+            {
+                query = query.Where(a => a.AnalysisRuns.Any(r => r.Detections.Any()));
+            }
+            else if (outcome == "negative")
+            {
+                query = query.Where(a => a.Status == AnalysisStatus.Completed && !a.AnalysisRuns.Any(r => r.Detections.Any()));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(a =>
+                (a.XRayImage != null && a.XRayImage.FileName.ToLower().Contains(term)) ||
+                a.Id.ToString().ToLower().Contains(term) ||
+                a.XRayImageId.ToString().ToLower().Contains(term));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -89,11 +163,21 @@ public class AnalysisRepository : IAnalysisRepository
             {
                 AnalysisId = a.Id,
                 ImageId = a.XRayImageId,
+                FileName = a.XRayImage != null ? a.XRayImage.FileName : string.Empty,
                 OriginalImageUrl = $"/api/images/{a.XRayImageId}/file",
+                Mode = a.Mode.ToString(),
                 Status = a.Status.ToString(),
                 ModelCount = a.AnalysisRuns.Count,
                 CompletedModelCount = a.AnalysisRuns.Count(r => r.Status == AnalysisRunStatus.Completed),
                 FailedModelCount = a.AnalysisRuns.Count(r => r.Status == AnalysisRunStatus.Failed),
+                ModelKeys = a.AnalysisRuns
+                    .Where(r => r.AIModel != null)
+                    .Select(r => r.AIModel!.ModelKey)
+                    .ToList(),
+                TotalDetections = a.AnalysisRuns.SelectMany(r => r.Detections).Count(),
+                MaxConfidence = a.AnalysisRuns.SelectMany(r => r.Detections).Max(d => (decimal?)d.Confidence),
+                TotalProcessingTimeMs = a.AnalysisRuns.Sum(r => r.ProcessingTimeMs),
+                HasGroundTruth = a.HasGroundTruth,
                 CreatedAt = a.CreatedAt,
                 CompletedAt = a.AnalysisRuns.Max(r => (DateTime?)r.CompletedAt)
             })

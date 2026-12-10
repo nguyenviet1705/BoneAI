@@ -75,14 +75,47 @@ public class HistoryService : IHistoryService
             throw new ValidationException($"Invalid sortOrder: '{query.SortOrder}'. Supported values are: asc, desc.");
         }
 
-        var (items, totalCount) = await _analysisRepo.GetPagedHistoryAsync(
-            query.Page,
-            query.PageSize,
-            statusEnum,
-            query.ModelId,
-            sortBy,
-            sortOrder,
-            cancellationToken);
+        AnalysisMode? modeEnum = null;
+        if (!string.IsNullOrWhiteSpace(query.Mode))
+        {
+            if (!Enum.TryParse<AnalysisMode>(query.Mode.Trim(), true, out var parsedMode))
+            {
+                throw new ValidationException($"Invalid mode filter: '{query.Mode}'. Valid modes are: SingleModel, MultiModel, CompareAll.");
+            }
+            modeEnum = parsedMode;
+        }
+
+        var hasExtendedFilters =
+            !string.IsNullOrWhiteSpace(query.Search) ||
+            modeEnum.HasValue ||
+            !string.IsNullOrWhiteSpace(query.DetectionOutcome) ||
+            query.HasGroundTruth.HasValue ||
+            query.DateFrom.HasValue ||
+            query.DateTo.HasValue;
+
+        var (items, totalCount) = hasExtendedFilters
+            ? await _analysisRepo.GetPagedHistoryFilteredAsync(
+                query.Page,
+                query.PageSize,
+                statusEnum,
+                query.ModelId,
+                sortBy,
+                sortOrder,
+                query.Search,
+                modeEnum,
+                query.DetectionOutcome,
+                query.HasGroundTruth,
+                query.DateFrom,
+                query.DateTo,
+                cancellationToken)
+            : await _analysisRepo.GetPagedHistoryAsync(
+                query.Page,
+                query.PageSize,
+                statusEnum,
+                query.ModelId,
+                sortBy,
+                sortOrder,
+                cancellationToken);
 
         var totalPages = totalCount > 0 ? (int)Math.Ceiling((double)totalCount / query.PageSize) : 0;
         var hasNextPage = query.Page < totalPages;
