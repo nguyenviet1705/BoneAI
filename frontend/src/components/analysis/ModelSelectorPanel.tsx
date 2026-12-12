@@ -1,6 +1,7 @@
-import React from 'react';
-import { Cpu, Check, RefreshCw, Sparkles, Layers, AlertCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { Cpu, Check, RefreshCw, Sparkles, Layers, AlertCircle, Info } from 'lucide-react';
 import type { AIModel } from '../../types/model.types';
+import { ModelDetailModal } from '../models/ModelDetailModal';
 
 interface Props {
   models: AIModel[];
@@ -51,6 +52,7 @@ export const ModelSelectorPanel: React.FC<Props> = ({
   error,
   disabled = false,
 }) => {
+  const [inspectModel, setInspectModel] = useState<AIModel | null>(null);
   const eligibleModels = models.filter((m) => m.isActive && m.isAvailable);
   const allEligibleSelected =
     eligibleModels.length > 0 &&
@@ -148,17 +150,25 @@ export const ModelSelectorPanel: React.FC<Props> = ({
             const style = getModelBadgeStyle(model.modelKey);
 
             return (
-              <button
+              <div
                 key={model.id}
-                type="button"
-                disabled={disabled || !isReady}
-                onClick={() => onToggleModel(model.id)}
+                role="button"
+                tabIndex={disabled || !isReady ? -1 : 0}
+                onClick={() => {
+                  if (!disabled && isReady) onToggleModel(model.id);
+                }}
+                onKeyDown={(e) => {
+                  if (!disabled && isReady && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onToggleModel(model.id);
+                  }
+                }}
                 className={`w-full text-left rounded-2xl p-3.5 border transition-all duration-150 flex items-center gap-3.5 ${
                   !isReady
-                    ? 'bg-slate-50 border-slate-200/70 opacity-60 cursor-not-allowed'
+                    ? 'bg-slate-50 border-slate-200/70 opacity-75 cursor-not-allowed'
                     : isSelected
-                    ? style.accent
-                    : 'bg-white border-slate-200/80 hover:border-blue-300 hover:bg-slate-50/70'
+                    ? `${style.accent} cursor-pointer`
+                    : 'bg-white border-slate-200/80 hover:border-blue-300 hover:bg-slate-50/70 cursor-pointer'
                 }`}
               >
                 {/* Checkbox indicator */}
@@ -199,22 +209,36 @@ export const ModelSelectorPanel: React.FC<Props> = ({
                   </p>
                 </div>
 
-                {/* Availability status */}
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 border ${
-                    isReady
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}
-                >
+                {/* Availability status & Quick Detail Button */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isReady ? 'bg-emerald-500' : 'bg-amber-500'
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      isReady
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
                     }`}
-                  />
-                  {isReady ? 'Sẵn sàng' : 'Ngoại tuyến'}
-                </span>
-              </button>
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isReady ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                    />
+                    {isReady ? 'Sẵn sàng' : 'Ngoại tuyến'}
+                  </span>
+
+                  <button
+                    type="button"
+                    title="Xem chi tiết & tham số mô hình"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectModel(model);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                  >
+                    <Info className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -233,6 +257,12 @@ export const ModelSelectorPanel: React.FC<Props> = ({
           )}
         </div>
       )}
+
+      <ModelDetailModal
+        modelId={inspectModel?.id ?? null}
+        modelName={inspectModel?.name}
+        onClose={() => setInspectModel(null)}
+      />
     </div>
   );
 };

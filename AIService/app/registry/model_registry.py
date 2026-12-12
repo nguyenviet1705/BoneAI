@@ -36,6 +36,12 @@ class ModelRegistry:
                 adapter.load()
                 info.status = ModelStatus.LOADED
                 info.errorMessage = None
+                try:
+                    runtime_info = adapter.get_runtime_info()
+                    if runtime_info:
+                        info.metadata["runtime"] = runtime_info
+                except Exception as meta_ex:
+                    logger.debug(f"Could not collect runtime info for '{info.modelKey}': {meta_ex}")
                 logger.info(f"Model '{info.modelKey}' (v{info.version}) successfully loaded into registry.")
             except Exception as e:
                 info.status = ModelStatus.FAILED
@@ -120,7 +126,9 @@ class ModelRegistry:
                     "preprocessing": manifest.preprocessing.model_dump(),
                     "postprocessing": manifest.postprocessing.model_dump(),
                     "inputRequirements": manifest.inputRequirements.model_dump(),
-                    "inferenceSettings": manifest.inferenceSettings
+                    "inferenceSettings": manifest.inferenceSettings,
+                    **({"training": manifest.training} if manifest.training else {}),
+                    **({"bestMetrics": manifest.bestMetrics} if manifest.bestMetrics else {}),
                 }
             )
 

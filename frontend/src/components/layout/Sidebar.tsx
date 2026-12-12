@@ -6,7 +6,8 @@ import {
   Clock, 
   HeartHandshake,
   GitCompare,
-  BarChart3
+  BarChart3,
+  Cpu
 } from 'lucide-react';
 import { HandXRayIcon } from '../common/HandXRayIcon';
 
@@ -31,6 +32,11 @@ export const Sidebar: React.FC = () => {
       label: 'Batch Benchmark',
       path: '/benchmark',
       icon: BarChart3,
+    },
+    {
+      label: 'Mô hình AI',
+      path: '/models',
+      icon: Cpu,
     },
     {
       label: 'Lịch sử',

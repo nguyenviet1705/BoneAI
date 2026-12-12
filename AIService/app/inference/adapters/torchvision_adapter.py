@@ -35,6 +35,7 @@ class TorchvisionFasterRCNNAdapter(BaseInferenceAdapter):
         self.confidence_threshold = confidence_threshold
         self.iou_threshold = iou_threshold
         self.class_mapping = class_mapping or {"1": "fracture"}
+        self.sha256: Optional[str] = None
         self._model = None
         self._device = None
         self._is_loaded = False
@@ -44,6 +45,10 @@ class TorchvisionFasterRCNNAdapter(BaseInferenceAdapter):
             raise FileNotFoundError(f"PyTorch model weights not found at: {self.artifact_path}")
 
         try:
+            import hashlib
+            with open(self.artifact_path, "rb") as f:
+                self.sha256 = hashlib.sha256(f.read()).hexdigest()
+
             import torch
             from torchvision.models.detection import fasterrcnn_resnet50_fpn
             from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
@@ -98,6 +103,35 @@ class TorchvisionFasterRCNNAdapter(BaseInferenceAdapter):
     def unload(self) -> None:
         self._model = None
         self._is_loaded = False
+
+    def get_runtime_info(self) -> Dict[str, Any]:
+        info: Dict[str, Any] = {
+            "artifactFileName": os.path.basename(self.artifact_path),
+            "format": "PyTorch (.pth)",
+            "confidenceThreshold": self.confidence_threshold,
+            "iouThreshold": self.iou_threshold,
+            "task": "object-detection",
+            "classNames": self.class_mapping,
+        }
+        if os.path.isfile(self.artifact_path):
+            info["artifactSizeMb"] = round(os.path.getsize(self.artifact_path) / (1024 * 1024), 2)
+        if self.sha256:
+            info["sha256"] = self.sha256
+
+        if self._model is not None:
+            info["architecture"] = f"{type(self._model).__name__} (ResNet50-FPN)"
+            try:
+                params = list(self._model.parameters())
+                if params:
+                    info["device"] = str(self._device or params[0].device)
+                    info["dtype"] = str(params[0].dtype).replace("torch.", "")
+                    info["totalParameters"] = int(sum(p.numel() for p in params))
+                    info["trainableParameters"] = int(sum(p.numel() for p in params if p.requires_grad))
+                info["numLayers"] = len(list(self._model.modules()))
+            except Exception as ex:
+                logger.debug(f"Could not inspect Torchvision parameters for '{self.model_key}': {ex}")
+
+        return info
 
     def predict(self, image: Any, run_id: str) -> List[DetectionResult]:
         if not self.is_loaded():

@@ -55,6 +55,39 @@ public class ModelsController : ControllerBase
     }
 
     /// <summary>
+    /// Retrieves full technical details, parameters, and usage statistics for all registered AI models.
+    /// </summary>
+    [HttpGet("details")]
+    [ProducesResponseType(typeof(IReadOnlyList<AIModelDetailResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAllModelDetails(CancellationToken cancellationToken)
+    {
+        var details = await _modelService.GetAllModelDetailsAsync(cancellationToken);
+        return Ok(details);
+    }
+
+    /// <summary>
+    /// Retrieves full technical details, parameters, and usage statistics for a specific AI model by ID.
+    /// </summary>
+    [HttpGet("{id:guid}/details")]
+    [ProducesResponseType(typeof(AIModelDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetModelDetails(Guid id, CancellationToken cancellationToken)
+    {
+        var detail = await _modelService.GetModelDetailsAsync(id, cancellationToken);
+        if (detail == null)
+        {
+            return NotFound(new ErrorResponse
+            {
+                StatusCode = StatusCodes.Status404NotFound,
+                Message = $"AI Model with ID '{id}' was not found.",
+                TraceId = HttpContext.TraceIdentifier
+            });
+        }
+
+        return Ok(detail);
+    }
+
+    /// <summary>
     /// Retrieves live availability and inference service loading status for a model.
     /// </summary>
     [HttpGet("{id:guid}/status")]

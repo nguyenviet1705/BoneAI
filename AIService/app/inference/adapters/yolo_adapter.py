@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Any, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 import cv2
 import numpy as np
 from PIL import Image
@@ -133,6 +133,47 @@ class YoloInferenceAdapter(BaseInferenceAdapter):
         self._model = None
         self._ort_session = None
         self._is_loaded = False
+
+    def get_runtime_info(self) -> Dict[str, Any]:
+        info: Dict[str, Any] = {
+            "artifactFileName": os.path.basename(self.artifact_path),
+            "format": "ONNX" if self._is_onnx else "PyTorch (.pt)",
+            "confidenceThreshold": self.confidence_threshold,
+            "iouThreshold": self.iou_threshold,
+            "imageSize": self.image_size,
+            "maxDetections": self.max_detections,
+        }
+        if os.path.isfile(self.artifact_path):
+            info["artifactSizeMb"] = round(os.path.getsize(self.artifact_path) / (1024 * 1024), 2)
+        if self.sha256:
+            info["sha256"] = self.sha256
+
+        if self._is_onnx and self._ort_session is not None:
+            providers = self._ort_session.get_providers()
+            info["device"] = providers[0] if providers else "CPUExecutionProvider"
+            inputs = self._ort_session.get_inputs()
+            if inputs:
+                info["inputShape"] = [str(d) for d in inputs[0].shape]
+        elif self._model is not None:
+            info["task"] = getattr(self._model, "task", "detect")
+            nn_model = getattr(self._model, "model", None)
+            if nn_model is not None:
+                info["architecture"] = type(nn_model).__name__
+                try:
+                    params = list(nn_model.parameters())
+                    if params:
+                        info["device"] = str(params[0].device)
+                        info["dtype"] = str(params[0].dtype).replace("torch.", "")
+                        info["totalParameters"] = int(sum(p.numel() for p in params))
+                        info["trainableParameters"] = int(sum(p.numel() for p in params if p.requires_grad))
+                    info["numLayers"] = len(list(nn_model.modules()))
+                except Exception as ex:
+                    logger.debug(f"Could not inspect YOLO parameters for '{self.model_key}': {ex}")
+            names = getattr(self._model, "names", None)
+            if isinstance(names, dict):
+                info["classNames"] = {str(k): str(v) for k, v in names.items()}
+
+        return info
 
     def predict(self, image: Any, run_id: str) -> List[DetectionResult]:
         if not self.is_loaded():

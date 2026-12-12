@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any, List
+from typing import Any, Dict, List
 from app.schemas.inference import DetectionResult
 
 class BaseInferenceAdapter(ABC):
@@ -32,3 +32,7 @@ class BaseInferenceAdapter(ABC):
     def unload(self) -> None:
         """Unload model from memory."""
         pass
+
+    def get_runtime_info(self) -> Dict[str, Any]:
+        """Return runtime inspection details (parameters, device, file size, etc.)."""
+        return {}

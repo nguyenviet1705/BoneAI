@@ -97,5 +97,7 @@ class ModelManifest(BaseModel):
                 "inputSize": [int(img_size), int(img_size)],
                 "normalize": True
             }
+        if "bestMetrics" not in normalized and "best_metrics" in data:
+            normalized["bestMetrics"] = data["best_metrics"]
 
         return normalized

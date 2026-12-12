@@ -56,6 +56,12 @@ export const Header: React.FC = () => {
           subtitle: 'Chấm điểm hàng loạt tập ảnh X-quang + file label để xếp hạng 3 mô hình',
           icon: Activity,
         };
+      case '/models':
+        return {
+          title: 'Chi tiết & Tham số Mô hình AI',
+          subtitle: 'Xem kiến trúc, weights, tham số inference, chỉ số huấn luyện & thống kê vận hành',
+          icon: Activity,
+        };
       case '/history':
         return {
           title: 'Lịch sử phân tích',

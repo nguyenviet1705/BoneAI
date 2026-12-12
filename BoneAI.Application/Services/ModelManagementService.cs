@@ -41,6 +41,73 @@ public class ModelManagementService : IModelManagementService
         return model == null ? null : MapToResponse(model);
     }
 
+    public async Task<IReadOnlyList<AIModelDetailResponse>> GetAllModelDetailsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var models = await _modelRepo.GetAllAsync(cancellationToken);
+        if (models.Count == 0)
+        {
+            return Array.Empty<AIModelDetailResponse>();
+        }
+
+        var statsMap = await _modelRepo.GetUsageStatsByModelIdsAsync(
+            models.Select(m => m.Id),
+            cancellationToken) ?? new Dictionary<Guid, ModelUsageStatsDto>();
+
+        IReadOnlyList<AIServiceModelDto> catalog = Array.Empty<AIServiceModelDto>();
+        bool reachable = false;
+        try
+        {
+            catalog = await _aiClient.GetModelCatalogAsync(cancellationToken);
+            reachable = catalog.Count > 0 || await _aiClient.CheckHealthAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not fetch model catalog from AI Service for details view.");
+        }
+
+        var catalogByKey = catalog
+            .GroupBy(c => c.ModelKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        return models.Select(m =>
+        {
+            catalogByKey.TryGetValue(m.ModelKey, out var remote);
+            statsMap.TryGetValue(m.Id, out var stats);
+            return MapToDetailResponse(m, remote, reachable, stats ?? new ModelUsageStatsDto());
+        }).ToList();
+    }
+
+    public async Task<AIModelDetailResponse?> GetModelDetailsAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var model = await _modelRepo.GetByIdAsync(id, cancellationToken);
+        if (model == null)
+        {
+            return null;
+        }
+
+        var statsMap = await _modelRepo.GetUsageStatsByModelIdsAsync(
+            new[] { model.Id },
+            cancellationToken) ?? new Dictionary<Guid, ModelUsageStatsDto>();
+        statsMap.TryGetValue(model.Id, out var stats);
+
+        AIServiceModelDto? remote = null;
+        bool reachable = false;
+        try
+        {
+            remote = await _aiClient.GetModelDetailsAsync(model.ModelKey, cancellationToken);
+            reachable = remote != null || await _aiClient.CheckHealthAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not fetch live details from AI Service for model {ModelKey}", model.ModelKey);
+        }
+
+        return MapToDetailResponse(model, remote, reachable, stats ?? new ModelUsageStatsDto());
+    }
+
     public async Task<AIModelStatusResponse?> GetModelStatusAsync(
         Guid id,
         CancellationToken cancellationToken = default)
@@ -215,5 +282,31 @@ public class ModelManagementService : IModelManagementService
         IsActive = m.IsActive,
         IsAvailable = m.IsAvailable,
         CreatedAt = m.CreatedAt
+    };
+
+    private static AIModelDetailResponse MapToDetailResponse(
+        AIModel m,
+        AIServiceModelDto? remote,
+        bool aiServiceReachable,
+        ModelUsageStatsDto usageStats) => new()
+    {
+        Id = m.Id,
+        ModelKey = m.ModelKey,
+        Name = m.Name,
+        Version = m.Version,
+        Framework = m.Framework,
+        Description = remote?.Description ?? m.Description,
+        ArtifactPath = remote?.ArtifactPath ?? m.ArtifactPath,
+        IsActive = m.IsActive,
+        IsAvailable = m.IsAvailable,
+        CreatedAt = m.CreatedAt,
+        AiServiceReachable = aiServiceReachable,
+        AiServiceStatus = remote?.Status ?? (aiServiceReachable ? "NotFoundInAIService" : "AIServiceUnreachable"),
+        AiServiceErrorMessage = remote?.ErrorMessage,
+        AdapterId = remote?.AdapterId,
+        SupportedInputFormats = remote?.SupportedInputFormats ?? new List<string>(),
+        ClassMapping = remote?.ClassMapping,
+        Metadata = remote?.Metadata,
+        UsageStats = usageStats
     };
 }

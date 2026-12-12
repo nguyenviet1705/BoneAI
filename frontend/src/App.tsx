@@ -7,6 +7,7 @@ import { ResultPage } from './pages/ResultPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ComparePage } from './pages/ComparePage';
 import { BatchBenchmarkPage } from './pages/BatchBenchmarkPage';
+import { ModelsPage } from './pages/ModelsPage';
 
 export const App: React.FC = () => {
   return (
@@ -18,6 +19,7 @@ export const App: React.FC = () => {
           <Route path="analyze" element={<AnalyzePage />} />
           <Route path="compare" element={<ComparePage />} />
           <Route path="benchmark" element={<BatchBenchmarkPage />} />
+          <Route path="models" element={<ModelsPage />} />
           <Route path="results/:analysisId" element={<ResultPage />} />
           <Route path="results" element={<Navigate to="/analyze" replace />} />
           <Route path="history" element={<HistoryPage />} />

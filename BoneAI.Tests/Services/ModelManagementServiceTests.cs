@@ -129,4 +129,58 @@ public class ModelManagementServiceTests
         Assert.False(model.IsActive);
         _mockModelRepo.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task GetModelDetailsAsync_CombinesAIServiceMetadataAndUsageStats()
+    {
+        var modelId = Guid.NewGuid();
+        var model = new AIModel
+        {
+            Id = modelId,
+            ModelKey = "yolov8m",
+            Name = "YOLOv8m",
+            Version = "1.0.0",
+            Framework = "Ultralytics",
+            IsActive = true,
+            IsAvailable = true
+        };
+
+        _mockModelRepo.Setup(r => r.GetByIdAsync(modelId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(model);
+        _mockModelRepo.Setup(r => r.GetUsageStatsByModelIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, ModelUsageStatsDto>
+            {
+                [modelId] = new ModelUsageStatsDto
+                {
+                    TotalRuns = 12,
+                    CompletedRuns = 11,
+                    FailedRuns = 1,
+                    AvgLatencyMs = 45.2,
+                    TotalDetections = 18
+                }
+            });
+
+        _mockAiClient.Setup(c => c.GetModelDetailsAsync("yolov8m", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AIServiceModelDto
+            {
+                ModelKey = "yolov8m",
+                ModelName = "YOLOv8m",
+                Version = "1.0.0",
+                Framework = "Ultralytics",
+                AdapterId = "yolo",
+                Status = "Loaded",
+                SupportedInputFormats = new List<string> { "image/jpeg", "image/png" },
+                ClassMapping = new Dictionary<string, string> { ["0"] = "fracture" }
+            });
+
+        var detail = await _service.GetModelDetailsAsync(modelId);
+
+        Assert.NotNull(detail);
+        Assert.True(detail!.AiServiceReachable);
+        Assert.Equal("Loaded", detail.AiServiceStatus);
+        Assert.Equal("yolo", detail.AdapterId);
+        Assert.Equal(12, detail.UsageStats.TotalRuns);
+        Assert.Equal(45.2, detail.UsageStats.AvgLatencyMs);
+        Assert.Equal(18, detail.UsageStats.TotalDetections);
+    }
 }
